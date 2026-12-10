@@ -144,25 +144,46 @@ class LiveBoardRecognizer(context: Context) {
         val cell = side / 8f
         val x0 = left + file * cell
         val y0 = top + rank * cell
-        val light = ((rank + file) and 1) == 0
-        val br = if (light) 238f else 118f
-        val bg = if (light) 238f else 150f
-        val bb = if (light) 210f else 85f
-
-        val mask = BooleanArray(32 * 32)
+        val sampled = IntArray(32 * 32)
         val luminance = FloatArray(32 * 32)
-        var active = 0
         for (y in 0 until 32) for (x in 0 until 32) {
             val sx = (x0 + cell * (0.08f + (x + 0.5f) / 32f * 0.84f)).toInt().coerceIn(0, imageWidth - 1)
             val sy = (y0 + cell * (0.08f + (y + 0.5f) / 32f * 0.84f)).toInt().coerceIn(0, pixels.size / imageWidth - 1)
-            val color = pixels[sy * imageWidth + sx]
+            sampled[y * 32 + x] = pixels[sy * imageWidth + sx]
+        }
+
+        // Estimate the actual square color from its border ring. This also handles
+        // Chess.com's yellow last-move highlight without mistaking it for a piece.
+        val edgeR = IntArray(240)
+        val edgeG = IntArray(240)
+        val edgeB = IntArray(240)
+        var edgeCount = 0
+        for (y in 0 until 32) for (x in 0 until 32) {
+            if (x < 2 || x >= 30 || y < 2 || y >= 30) {
+                val color = sampled[y * 32 + x]
+                edgeR[edgeCount] = Color.red(color)
+                edgeG[edgeCount] = Color.green(color)
+                edgeB[edgeCount] = Color.blue(color)
+                edgeCount++
+            }
+        }
+        edgeR.sort()
+        edgeG.sort()
+        edgeB.sort()
+        val br = (edgeR[119] + edgeR[120]) / 2f
+        val bg = (edgeG[119] + edgeG[120]) / 2f
+        val bb = (edgeB[119] + edgeB[120]) / 2f
+
+        val mask = BooleanArray(32 * 32)
+        var active = 0
+        for (i in sampled.indices) {
+            val color = sampled[i]
             val dr = Color.red(color) - br
             val dg = Color.green(color) - bg
             val db = Color.blue(color) - bb
-            val index = y * 32 + x
-            mask[index] = dr * dr + dg * dg + db * db > 35f * 35f
-            if (mask[index]) active++
-            luminance[index] = Color.red(color) * 0.299f + Color.green(color) * 0.587f + Color.blue(color) * 0.114f
+            mask[i] = dr * dr + dg * dg + db * db > 35f * 35f
+            if (mask[i]) active++
+            luminance[i] = Color.red(color) * 0.299f + Color.green(color) * 0.587f + Color.blue(color) * 0.114f
         }
 
         // Close tiny anti-aliasing gaps, then fill the piece silhouette.
