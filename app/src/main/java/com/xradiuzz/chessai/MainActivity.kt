@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val filter = IntentFilter(ScreenCaptureService.ACTION_CAPTURE_RESULT)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(captureReceiver, filter, RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(captureReceiver, filter)
+        else registerReceiver(captureReceiver, filter)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
