@@ -26,8 +26,7 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             status.text = intent?.getStringExtra(ScreenCaptureService.EXTRA_MESSAGE) ?: return
             val path = intent.getStringExtra(ScreenCaptureService.EXTRA_PATH)
-            if (path != null) details.text = "Снимок сохранён локально:\
-" + path
+            if (path != null) details.text = "Снимок сохранён локально:\\n" + path
         }
     }
 
@@ -58,7 +57,7 @@ class MainActivity : Activity() {
         }, matchWrap())
 
         status = TextView(this).apply {
-            text = "Готов к захвату экрана"
+            text = "Готов к работе офлайн"
             textSize = 15f
             setTextColor(0xFFFFFFFF.toInt())
             gravity = Gravity.CENTER
@@ -85,7 +84,7 @@ class MainActivity : Activity() {
         }, matchWrap())
 
         details = TextView(this).apply {
-            text = "Снимки сохраняются только во внутреннем хранилище приложения. Интернет для этой операции не требуется."
+            text = "Снимки сохраняются во внутреннем хранилище приложения. Stockfish будет работать локально, без интернет-запросов."
             textSize = 13f
             setTextColor(0xFF9EADBA.toInt())
             gravity = Gravity.CENTER
@@ -93,13 +92,7 @@ class MainActivity : Activity() {
         }
         root.addView(details, matchWrap())
         root.addView(TextView(this).apply {
-            text = "Этапы локальной обработки\
-1. Захват кадра после системного разрешения.\
-2. Определение границ доски и 64 клеток.\
-3. Распознавание фигур и построение FEN.\
-4. Анализ FEN локальным Stockfish.\
-\
-Подсказки предназначены для обучения и анализа после партии."
+            text = "Этапы обработки:\\n1. Захват кадра после системного разрешения.\\n2. Определение границ доски и 64 клеток.\\n3. Распознавание фигур и построение FEN.\\n4. Анализ FEN локальным Stockfish."
             textSize = 14f
             setTextColor(0xFFD4DCE5.toInt())
             setPadding(0, 10, 0, 0)
@@ -115,13 +108,22 @@ class MainActivity : Activity() {
         }
         status.text = "Stockfish анализирует позицию на устройстве…"
         Thread {
-            val result = try { StockfishEngine(this).analyze(fen, 16) }
-            catch (error: Exception) { "Ошибка движка: " + (error.message ?: "неизвестно") }
-            runOnUiThread { details.text = result; status.text = "Локальный анализ завершён." }
+            val result = try {
+                StockfishEngine(this).analyze(fen, 16)
+            } catch (error: Exception) {
+                "Ошибка движка: " + (error.message ?: "неизвестно")
+            }
+            runOnUiThread {
+                details.text = result
+                status.text = "Локальный анализ завершён."
+            }
         }.start()
     }
 
-    private fun matchWrap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    private fun matchWrap() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+    )
 
     private fun requestScreenCapture() {
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -141,7 +143,8 @@ class MainActivity : Activity() {
             putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
             putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent) else startService(serviceIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+        else startService(serviceIntent)
     }
 
     override fun onDestroy() {
