@@ -2,208 +2,201 @@ package com.xradiuzz.chessai
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Matrix
-import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
-import java.nio.FloatBuffer
+import android.graphics.Color
+import android.util.Base64
+import java.io.ByteArrayInputStream
+import java.util.zip.InflaterInputStream
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
- * Experimental on-device Chess.com board reader.
- *
- * The board locator searches for a square region with an 8x8 grid. The ONNX
- * classifier predicts piece placement only; turn/castling/en-passant are not
- * inferred here. Never use this output for engine analysis without validating
- * the complete game state.
+ * Chess.com default green/cream board reader.
+ * Uses a calibrated 12-piece silhouette set from the supplied Chess.com screenshot.
+ * Unknown/ambiguous squares reject the whole frame; no guessed FEN is emitted.
  */
 class LiveBoardRecognizer(context: Context) {
-    data class Result(
-        val placement: String,
-        val confidence: Float,
-        val boardRect: String
-    )
+    data class Result(val placement: String, val confidence: Float, val boardRect: String)
 
-    private val appContext = context.applicationContext
-    private val env = OrtEnvironment.getEnvironment()
-    private val session: OrtSession by lazy {
-        val bytes = appContext.assets.open("models/chessquerieslite-vits-644-int8.onnx").use { it.readBytes() }
-        env.createSession(bytes)
+    private val templates: Array<BooleanArray> by lazy {
+        val packed = Base64.decode(TEMPLATE_DATA, Base64.DEFAULT)
+        val raw = InflaterInputStream(ByteArrayInputStream(packed)).use { it.readBytes() }
+        require(raw.size == 12 * 32 * 32) { "Piece template data is damaged" }
+        Array(12) { index -> BooleanArray(32 * 32) { raw[index * 1024 + it].toInt() != 0 } }
     }
-    private val inputName by lazy { session.inputNames.first() }
 
     fun recognize(screen: Bitmap): Result? {
-        val located = locateBoard(screen) ?: return null
-        val firstPass = runModel(located)
-        val chosen = if (firstPass != null && isBlackAtTop(firstPass.first)) {
-            val rotated = Bitmap.createBitmap(located, 0, 0, located.width, located.height, Matrix().apply {
-                postRotate(180f)
-            }, true)
-            try { runModel(rotated) } finally { rotated.recycle() }
-        } else firstPass
-        val rect = "x=${lastRect[0]}, y=${lastRect[1]}, size=${lastRect[2]}"
-        located.recycle()
-        return chosen?.let { Result(it.first, it.second, rect) }
-    }
+        val rect = locateBoard(screen) ?: return null
+        val (left, top, side, score) = rect
+        val pixels = IntArray(screen.width * screen.height)
+        screen.getPixels(pixels, 0, screen.width, 0, 0, screen.width, screen.height)
+        val rows = Array(8) { CharArray(8) { '.' } }
+        var confidence = 0f
+        var pieceCount = 0
 
-    private fun runModel(bitmap: Bitmap): Pair<String, Float>? {
-        val input = preprocess(bitmap)
-        val shape = longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
-        return OnnxTensor.createTensor(env, FloatBuffer.wrap(input), shape).use { tensor ->
-            session.run(mapOf(inputName to tensor)).use { output ->
-                @Suppress("UNCHECKED_CAST")
-                val logits = (output[0].value as Array<Array<FloatArray>>)[0]
-                decode(logits)
-            }
-        }
-    }
-
-    private fun isBlackAtTop(placement: String): Boolean {
-        val rows = placement.split('/')
-        if (rows.size != 8) return false
-        fun counts(row: String): Pair<Int, Int> {
-            var white = 0
-            var black = 0
-            row.forEach { ch ->
-                if (ch in "PNBRQK") white++
-                if (ch in "pnbrqk") black++
-            }
-            return white to black
-        }
-        val top = counts(rows.first())
-        val bottom = counts(rows.last())
-        // Chess.com may show the board from Black's perspective. If the first
-        // rank contains White's back-rank pieces, rotate before producing FEN.
-        return top.first > top.second && bottom.second > bottom.first
-    }
-
-    private var lastRect = intArrayOf(0, 0, 0)
-    private fun locateBoard(source: Bitmap): Bitmap? {
-        val maxWidth = 360
-        val scale = min(1f, maxWidth.toFloat() / source.width)
-        val small = Bitmap.createScaledBitmap(source, max(1, (source.width * scale).toInt()), max(1, (source.height * scale).toInt()), true)
-        val w = small.width
-        val h = small.height
-        if (w < 240 || h < w) { small.recycle(); return null }
-
-        val pixels = IntArray(w * h)
-        small.getPixels(pixels, 0, w, 0, 0, w, h)
-        fun gray(x: Int, y: Int): Int {
-            val p = pixels[y.coerceIn(0, h - 1) * w + x.coerceIn(0, w - 1)]
-            return (((p shr 16) and 255) * 30 + ((p shr 8) and 255) * 59 + (p and 255) * 11) / 100
-        }
-
-        // Search near-square crops. Internal grid lines should create repeated,
-        // evenly spaced horizontal and vertical edges across most of the board.
-        val minSide = (w * 0.72f).toInt()
-        val maxSide = w
-        var bestScore = 0.0
-        var best = intArrayOf(0, 0, 0)
-        val sideStep = 3
-        for (side in minSide..maxSide step sideStep) {
-            val xStep = max(2, (w - side) / 5 + 1)
-            val yStep = max(2, (h - side) / 45 + 1)
-            for (x0 in 0..(w - side) step xStep) {
-                for (y0 in 0..(h - side) step yStep) {
-                    var score = 0.0
-                    // Average edge strength along each of the 14 internal grid lines.
-                    for (line in 1..7) {
-                        val gx = x0 + side * line / 8
-                        val gy = y0 + side * line / 8
-                        var sx = 0.0
-                        var sy = 0.0
-                        for (sample in 2..29) {
-                            val pos = side * sample / 32
-                            sx += abs(gray(gx + 1, y0 + pos) - gray(gx - 1, y0 + pos))
-                            sy += abs(gray(x0 + pos, gy + 1) - gray(x0 + pos, gy - 1))
-                        }
-                        score += (sx + sy) / 56.0
-                    }
-                    // Checkerboard contrast: neighboring cell centers should differ.
-                    var checker = 0.0
-                    for (r in 0..7) for (c in 0..7) {
-                        if ((r + c) % 2 == 0) {
-                            val cx = x0 + side * (c * 2 + 1) / 16
-                            val cy = y0 + side * (r * 2 + 1) / 16
-                            val nx = x0 + side * (min(c + 1, 7) * 2 + 1) / 16
-                            checker += abs(gray(cx, cy) - gray(nx, cy))
-                        }
-                    }
-                    score += checker / 64.0 * 0.18
-                    if (score > bestScore) {
-                        bestScore = score
-                        best = intArrayOf(x0, y0, side)
-                    }
-                }
-            }
-        }
-        small.recycle()
-        if (bestScore < 7.0 || best[2] <= 0) return null
-        val inv = 1f / scale
-        val left = (best[0] * inv).toInt().coerceIn(0, source.width - 1)
-        val top = (best[1] * inv).toInt().coerceIn(0, source.height - 1)
-        val side = (best[2] * inv).toInt().coerceAtMost(min(source.width - left, source.height - top))
-        if (side < 200) return null
-        lastRect = intArrayOf(left, top, side)
-        return Bitmap.createBitmap(source, left, top, side, side)
-    }
-
-    private fun preprocess(bitmap: Bitmap): FloatArray {
-        val resized = Bitmap.createScaledBitmap(bitmap, INPUT_SIZE, INPUT_SIZE, true)
-        val pixels = IntArray(INPUT_SIZE * INPUT_SIZE)
-        resized.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
-        resized.recycle()
-        val channel = INPUT_SIZE * INPUT_SIZE
-        val out = FloatArray(channel * 3)
-        for (i in pixels.indices) {
-            val p = pixels[i]
-            val r = ((p shr 16) and 255) / 255f
-            val g = ((p shr 8) and 255) / 255f
-            val b = (p and 255) / 255f
-            out[i] = (r - 0.485f) / 0.229f
-            out[channel + i] = (g - 0.456f) / 0.224f
-            out[channel * 2 + i] = (b - 0.406f) / 0.225f
-        }
-        return out
-    }
-
-    private fun decode(logits: Array<FloatArray>): Pair<String, Float>? {
-        if (logits.size != 64) return null
-        val symbols = ".PNBRQKpnbrqk"
-        val placement = StringBuilder()
-        var confidenceTotal = 0f
-        var minConfidence = 1f
         for (rank in 0 until 8) {
-            var empty = 0
             for (file in 0 until 8) {
-                val row = logits[rank * 8 + file]
-                if (row.size != 13) return null
-                var maxIndex = 0
-                var maxValue = row[0]
-                for (i in 1 until row.size) if (row[i] > maxValue) { maxValue = row[i]; maxIndex = i }
-                var sum = 0.0
-                for (v in row) sum += exp((v - maxValue).toDouble())
-                val confidence = (1.0 / sum).toFloat()
-                confidenceTotal += confidence
-                minConfidence = min(minConfidence, confidence)
-                val piece = symbols[maxIndex]
-                if (piece == '.') empty++ else {
-                    if (empty > 0) { placement.append(empty); empty = 0 }
-                    placement.append(piece)
+                val classified = classifySquare(pixels, screen.width, left, top, side, rank, file)
+                    ?: return null
+                rows[rank][file] = classified.first
+                confidence += classified.second
+                if (classified.first != '.') pieceCount++
+            }
+        }
+
+        if (pieceCount !in 2..32) return null
+        val whiteKings = rows.sumOf { row -> row.count { it == 'K' } }
+        val blackKings = rows.sumOf { row -> row.count { it == 'k' } }
+        if (whiteKings != 1 || blackKings != 1) return null
+
+        // Detect Chess.com board flipped to Black's perspective.
+        val topWhite = rows.take(2).sumOf { row -> row.count { it.isUpperCase() && it != '.' } }
+        val topBlack = rows.take(2).sumOf { row -> row.count { it.isLowerCase() && it != '.' } }
+        val bottomWhite = rows.takeLast(2).sumOf { row -> row.count { it.isUpperCase() && it != '.' } }
+        val bottomBlack = rows.takeLast(2).sumOf { row -> row.count { it.isLowerCase() && it != '.' } }
+        if (topWhite > topBlack && bottomBlack > bottomWhite) {
+            for (r in 0 until 4) {
+                val tmp = rows[r]
+                rows[r] = rows[7 - r].reversedArray()
+                rows[7 - r] = tmp.reversedArray()
+            }
+        }
+
+        val placement = rows.joinToString("/") { row ->
+            val out = StringBuilder()
+            var empty = 0
+            row.forEach { p ->
+                if (p == '.') empty++ else {
+                    if (empty > 0) { out.append(empty); empty = 0 }
+                    out.append(p)
                 }
             }
-            if (empty > 0) placement.append(empty)
-            if (rank != 7) placement.append('/')
+            if (empty > 0) out.append(empty)
+            out.toString()
         }
-        val mean = confidenceTotal / 64f
-        // A low-confidence square is enough to reject the whole frame.
-        if (mean < 0.58f || minConfidence < 0.18f) return null
-        return placement.toString() to mean
+        return Result(placement, confidence / 64f, "x=$left y=$top size=$side")
     }
 
-    companion object { private const val INPUT_SIZE = 644 }
+    private fun locateBoard(bitmap: Bitmap): IntArray? {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w < 300 || h < w) return null
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val minSide = (w * 0.90f).toInt()
+        val sideStep = max(2, w / 220)
+        val yStep = max(2, w / 260)
+        var best = Double.MAX_VALUE
+        var bestRect = intArrayOf(0, 0, 0)
+        var side = minSide
+        while (side <= w) {
+            val x = (w - side) / 2
+            var y = 0
+            while (y <= h - side) {
+                var error = 0.0
+                var samples = 0
+                for (rank in 0 until 8) for (file in 0 until 8) {
+                    val light = ((rank + file) and 1) == 0
+                    val br = if (light) 238 else 118
+                    val bg = if (light) 238 else 150
+                    val bb = if (light) 210 else 85
+                    for (fy in SAMPLE_OFFSETS) for (fx in SAMPLE_OFFSETS) {
+                        val px = (x + (file + fx) * side / 8.0).toInt().coerceIn(0, w - 1)
+                        val py = (y + (rank + fy) * side / 8.0).toInt().coerceIn(0, h - 1)
+                        val color = pixels[py * w + px]
+                        val dr = Color.red(color) - br
+                        val dg = Color.green(color) - bg
+                        val db = Color.blue(color) - bb
+                        error += sqrt((dr * dr + dg * dg + db * db).toDouble())
+                        samples++
+                    }
+                }
+                val mean = error / samples
+                if (mean < best) {
+                    best = mean
+                    bestRect = intArrayOf(x, y, side)
+                }
+                y += yStep
+            }
+            side += sideStep
+        }
+        // Board top edge is just below the topmost palette samples.
+        val correction = (bestRect[2] * 0.01f).toInt()
+        bestRect[1] += correction
+        if (best > 28.0 || bestRect[2] <= 0 || bestRect[1] + bestRect[2] > h) return null
+        return intArrayOf(bestRect[0], bestRect[1], bestRect[2], (100f - best.toFloat()).toInt())
+    }
+
+    private fun classifySquare(
+        pixels: IntArray, imageWidth: Int, left: Int, top: Int, side: Int, rank: Int, file: Int
+    ): Pair<Char, Float>? {
+        val cell = side / 8f
+        val x0 = left + file * cell
+        val y0 = top + rank * cell
+        val light = ((rank + file) and 1) == 0
+        val br = if (light) 238f else 118f
+        val bg = if (light) 238f else 150f
+        val bb = if (light) 210f else 85f
+
+        val mask = BooleanArray(32 * 32)
+        val luminance = FloatArray(32 * 32)
+        var active = 0
+        for (y in 0 until 32) for (x in 0 until 32) {
+            val sx = (x0 + cell * (0.08f + (x + 0.5f) / 32f * 0.84f)).toInt().coerceIn(0, imageWidth - 1)
+            val sy = (y0 + cell * (0.08f + (y + 0.5f) / 32f * 0.84f)).toInt().coerceIn(0, pixels.size / imageWidth - 1)
+            val color = pixels[sy * imageWidth + sx]
+            val dr = Color.red(color) - br
+            val dg = Color.green(color) - bg
+            val db = Color.blue(color) - bb
+            val index = y * 32 + x
+            mask[index] = dr * dr + dg * dg + db * db > 35f * 35f
+            if (mask[index]) active++
+            luminance[index] = Color.red(color) * 0.299f + Color.green(color) * 0.587f + Color.blue(color) * 0.114f
+        }
+
+        if (active < 45) return '.' to 1f
+        if (active > 850) return null
+
+        var bestIndex = -1
+        var bestScore = 0f
+        var secondScore = 0f
+        for (t in templates.indices) {
+            var intersection = 0
+            var union = 0
+            for (i in mask.indices) {
+                val a = mask[i]
+                val b = templates[t][i]
+                if (a && b) intersection++
+                if (a || b) union++
+            }
+            val score = if (union == 0) 0f else 2f * intersection / (active + templates[t].count { it })
+            if (score > bestScore) {
+                secondScore = bestScore
+                bestScore = score
+                bestIndex = t
+            } else if (score > secondScore) secondScore = score
+        }
+        if (bestIndex < 0 || bestScore < 0.70f || bestScore - secondScore < 0.008f) return null
+
+        val template = templates[bestIndex]
+        var totalLum = 0f
+        var count = 0
+        for (i in template.indices) if (template[i]) {
+            totalLum += luminance[i]
+            count++
+        }
+        if (count == 0) return null
+        val backgroundLum = br * 0.299f + bg * 0.587f + bb * 0.114f
+        val delta = totalLum / count - backgroundLum
+        val pieceType = PIECE_CODES[bestIndex].lowercaseChar()
+        val piece = if (delta > -18f) pieceType.uppercaseChar() else pieceType
+        return piece to bestScore
+    }
+
+    companion object {
+        private const val TEMPLATE_DATA = "$b64"
+        private val SAMPLE_OFFSETS = floatArrayOf(0.20f, 0.80f)
+        private const val PIECE_CODES = "rnbqkpRNBQKP"
+    }
 }
