@@ -9,6 +9,8 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.Region
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
@@ -27,6 +29,7 @@ import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -671,6 +674,19 @@ class ChessOverlayService : Service() {
         panelParams.y = dp(290)
         panel = root
         wm.addView(root, panelParams)
+        // The panel window normally covers the whole mini-board placeholder.
+        // Exclude that rectangle from its touchable region so touches can pass
+        // through both overlay windows to Chess.com underneath.
+        root.viewTreeObserver.addOnComputeInternalInsetsListener { insets ->
+            insets.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
+            insets.touchableRegion.set(0, 0, root.width, root.height)
+            val boardLeft = (root.width - dp(boardSize)) / 2
+            val boardTop = dp(55)
+            insets.touchableRegion.op(
+                Rect(boardLeft, boardTop, boardLeft + dp(boardSize), boardTop + dp(boardSize)),
+                Region.Op.DIFFERENCE
+            )
+        }
         dragHandle.setOnTouchListener(PanelDragListener(root, panelParams) {
             boardWindowParams?.let { params ->
                 params.x = panelParams.x + dp(12)
