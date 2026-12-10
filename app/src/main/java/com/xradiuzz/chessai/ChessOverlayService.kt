@@ -204,7 +204,7 @@ class ChessOverlayService : Service() {
                     val now = android.os.SystemClock.elapsedRealtime()
                     // Run recognition at a steady cadence instead of relying on the
                     // capture frame rate; skip only while a recognition pass is active.
-                    if (now - lastRecognitionAtMs >= 220L &&
+                    if (now - lastRecognitionAtMs >= 1_000L &&
                         recognitionBusy.compareAndSet(false, true)
                     ) {
                         lastRecognitionAtMs = now
@@ -224,7 +224,7 @@ class ChessOverlayService : Service() {
                                             pendingPlacement = result.placement
                                             pendingPlacementFrames = 1
                                         }
-                                        if (pendingPlacementFrames >= 2) {
+                                        if (pendingPlacementFrames >= 1) {
                                             latestPlacement = result.placement
                                             boardView?.post { boardView?.setPlacement(result.placement) }
                                             val fen = positionTracker.update(result.placement)
@@ -289,7 +289,7 @@ class ChessOverlayService : Service() {
                                                 }
                                             }
                                         } else {
-                                            statusView?.post { statusView?.text = "ПОДТВЕРЖДЕНИЕ ПОЗИЦИИ · 1/2 КАДРА" }
+                                            statusView?.post { statusView?.text = "ОБНОВЛЕНИЕ ПОЗИЦИИ · СЛЕДУЮЩАЯ ПРОВЕРКА ЧЕРЕЗ 1 СЕК." }
                                         }
                                     }
                                 } catch (error: Exception) {
