@@ -211,7 +211,7 @@ class ChessOverlayService : Service() {
                                             pendingPlacementFrames = 1
                                         }
                                         if (pendingPlacementFrames >= 2) {
-                                            boardView?.post { boardView?.setPlacement(result.placement) }
+                                            boardView?.post { boardView?.setPlacement(result.placement); boardView?.setBestMove(null) }
                                             val fen = positionTracker.update(result.placement)
                                             if (fen == null) {
                                                 statusView?.post {
@@ -226,6 +226,7 @@ class ChessOverlayService : Service() {
                                                 try {
                                                     val bestMove = stockfish.bestMove(fen)
                                                     moveView?.post {
+                                                        boardView?.setBestMove(bestMove)
                                                         moveView?.text = "ЛУЧШИЙ ХОД · ${describeMove(result.placement, bestMove)}\nUCI: $bestMove"
                                                     }
                                                 } catch (engineError: Exception) {
