@@ -117,6 +117,7 @@ jobs:
               handler = '''
             const handleScreenCapture = useCallback(async () => {
               clearError()
+              setLoading(true)
               try {
                 const result = await captureScreen()
                 const binary = atob(result.imageBase64)
@@ -158,6 +159,11 @@ jobs:
                     <MonitorSmartphone size={16} />
                     Capture current screen
                   </button>
+                )}
+                {Capacitor.isNativePlatform() && !isPhysical && onScreenCapture && (
+                  <p className="text-xs text-center max-w-sm" style={{ color: 'var(--stone)' }}>
+                    Allow screen capture, switch to the chess app, then tap “Снять доску” in the Chess AI notification.
+                  </p>
                 )}
           
           '''
