@@ -368,7 +368,7 @@ class ChessOverlayService : Service() {
         root.addView(header)
 
         val board = ChessBoardPreviewView(this).apply {
-            setPlacement("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR")
+            setPlacement("8/8/8/8/8/8/8/8")
         }
         boardParams = LinearLayout.LayoutParams(dp(boardSize), dp(boardSize)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
