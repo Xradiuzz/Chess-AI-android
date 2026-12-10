@@ -255,7 +255,7 @@ class ChessOverlayService : Service() {
                                                         boardView?.post { boardView?.setBestMove(null) }
                                                     }
                                                     statusView?.post {
-                                                        statusView?.text = "ДОСКА РАСПОЗНАНА · \${(result.confidence * 100).toInt()}%\nСверяю ход с легальной историей…"
+                                                        statusView?.text = "ДОСКА РАСПОЗНАНА · ${(result.confidence * 100).toInt()}%\nСверяю ход с легальной историей…"
                                                     }
                                                     if (latestBestMove == null) {
                                                         moveView?.post { moveView?.text = "STOCKFISH · СИНХРОНИЗАЦИЯ ПОЗИЦИИ" }
@@ -271,7 +271,7 @@ class ChessOverlayService : Service() {
                                                         queueEngineAnalysis(fen, placement)
                                                     }
                                                     statusView?.post {
-                                                        statusView?.text = "ПОЗИЦИЯ СТАБИЛЬНА · \${(result.confidence * 100).toInt()}%\n\${result.boardRect}"
+                                                        statusView?.text = "ПОЗИЦИЯ СТАБИЛЬНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
                                                     }
                                                 } else {
                                                     lastAnalyzedFen = fen
@@ -281,7 +281,7 @@ class ChessOverlayService : Service() {
                                                     boardView?.post { boardView?.setBestMove(null) }
                                                     moveView?.post { moveView?.text = "STOCKFISH · АНАЛИЗ…" }
                                                     statusView?.post {
-                                                        statusView?.text = "ПОЗИЦИЯ СТАБИЛЬНА · \${(result.confidence * 100).toInt()}%\n\${result.boardRect}"
+                                                        statusView?.text = "ПОЗИЦИЯ СТАБИЛЬНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
                                                     }
                                                     queueEngineAnalysis(fen, placement)
                                                 }
@@ -295,7 +295,7 @@ class ChessOverlayService : Service() {
                                         pendingPlacement = null
                                         pendingPlacementFrames = 0
                                         statusView?.post {
-                                            statusView?.text = "ОШИБКА РАСПОЗНАВАНИЯ: \${error.javaClass.simpleName}\n\${error.message ?: "Нет деталей"}"
+                                            statusView?.text = "ОШИБКА РАСПОЗНАВАНИЯ: ${error.javaClass.simpleName}\n${error.message ?: "Нет деталей"}"
                                         }
                                     } finally {
                                         frame.recycle()
