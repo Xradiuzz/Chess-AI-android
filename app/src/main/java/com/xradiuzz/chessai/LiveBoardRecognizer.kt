@@ -155,6 +155,58 @@ class LiveBoardRecognizer(context: Context) {
             luminance[index] = Color.red(color) * 0.299f + Color.green(color) * 0.587f + Color.blue(color) * 0.114f
         }
 
+        // Close tiny anti-aliasing gaps, then fill the piece silhouette.
+        val dilated = BooleanArray(mask.size)
+        for (y in 0 until 32) for (x in 0 until 32) {
+            var on = false
+            for (dy in -1..1) for (dx in -1..1) {
+                val yy = y + dy
+                val xx = x + dx
+                if (yy in 0 until 32 && xx in 0 until 32 && mask[yy * 32 + xx]) on = true
+            }
+            dilated[y * 32 + x] = on
+        }
+        val closed = BooleanArray(mask.size)
+        for (y in 0 until 32) for (x in 0 until 32) {
+            var on = true
+            for (dy in -1..1) for (dx in -1..1) {
+                val yy = y + dy
+                val xx = x + dx
+                if (yy !in 0 until 32 || xx !in 0 until 32 || !dilated[yy * 32 + xx]) on = false
+            }
+            closed[y * 32 + x] = on
+        }
+        val outside = BooleanArray(mask.size)
+        val queue = IntArray(mask.size)
+        var head = 0
+        var tail = 0
+        fun enqueue(index: Int) {
+            if (!closed[index] && !outside[index]) {
+                outside[index] = true
+                queue[tail++] = index
+            }
+        }
+        for (i in 0 until 32) {
+            enqueue(i)
+            enqueue(31 * 32 + i)
+            enqueue(i * 32)
+            enqueue(i * 32 + 31)
+        }
+        while (head < tail) {
+            val index = queue[head++]
+            val x = index % 32
+            val y = index / 32
+            if (x > 0) enqueue(index - 1)
+            if (x < 31) enqueue(index + 1)
+            if (y > 0) enqueue(index - 32)
+            if (y < 31) enqueue(index + 32)
+        }
+        active = 0
+        for (i in mask.indices) {
+            mask[i] = closed[i] || !outside[i]
+            if (mask[i]) active++
+        }
+
         if (active < 45) return '.' to 1f
         if (active > 850) return null
 
