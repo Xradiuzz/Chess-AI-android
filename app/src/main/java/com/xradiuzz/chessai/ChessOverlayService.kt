@@ -89,6 +89,8 @@ class ChessOverlayService : Service() {
     @Volatile private var lastEngineFailureAtMs = 0L
     private var pendingPlacement: String? = null
     private var pendingPlacementFrames = 0
+    private var lastTrackerAttemptPlacement: String? = null
+    private var lastTrackerFen: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -251,7 +253,14 @@ class ChessOverlayService : Service() {
                                                     latestPlacement = placement
                                                     boardView?.post { boardView?.setPlacement(placement) }
                                                 }
-                                                val fen = positionTracker.update(placement)
+                                                val fen = if (lastTrackerAttemptPlacement == placement) {
+                                                    lastTrackerFen
+                                                } else {
+                                                    positionTracker.update(placement).also { trackedFen ->
+                                                        lastTrackerAttemptPlacement = placement
+                                                        lastTrackerFen = trackedFen
+                                                    }
+                                                }
                                                 if (fen == null) {
                                                     if (placementChanged) {
                                                         // Invalidate any search for the previous board. It may
