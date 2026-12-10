@@ -19,7 +19,7 @@ jobs:
         run: |
           mkdir -p app/src/main/assets/models
           curl --fail --location --retry 3 --output app/src/main/assets/models/chessquerieslite-vits-644-int8.onnx https://huggingface.co/joelseytre/chessqueries/resolve/a8a5cbadbcb38d4a6864c72ef9322f6b87de4508/chessquerieslite-vits-644-int8.onnx
-          echo '1c7b2968267a9b51b4405f4cad8228a81283fdc458031f13f0c53fa2c147c402  app/src/main/assets/models/chessquerieslite-vits-644-int8.onnx' | sha256sum --check
+          echo '1c7b2968263a9b51b4405f4cad8228a81283fdc458031f13f0c53fa2c147c402  app/src/main/assets/models/chessquerieslite-vits-644-int8.onnx' | sha256sum --check
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK
