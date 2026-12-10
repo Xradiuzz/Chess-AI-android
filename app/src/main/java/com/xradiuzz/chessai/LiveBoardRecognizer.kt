@@ -159,25 +159,34 @@ class LiveBoardRecognizer(context: Context) {
         if (active > 850) return null
 
         var bestIndex = -1
-        var bestScore = 0f
-        var secondScore = 0f
-        for (t in templates.indices) {
-            var intersection = 0
-            var union = 0
-            for (i in mask.indices) {
-                val a = mask[i]
-                val b = templates[t][i]
-                if (a && b) intersection++
-                if (a || b) union++
+        var bestShapeScore = 0f
+        var secondShapeScore = 0f
+        for (shape in 0 until 6) {
+            var shapeScore = 0f
+            var shapeTemplate = shape
+            for (candidate in intArrayOf(shape, shape + 6)) {
+                var intersection = 0
+                var templateCount = 0
+                for (i in mask.indices) {
+                    if (mask[i] && templates[candidate][i]) intersection++
+                    if (templates[candidate][i]) templateCount++
+                }
+                val score = if (active + templateCount == 0) 0f
+                    else 2f * intersection / (active + templateCount)
+                if (score > shapeScore) {
+                    shapeScore = score
+                    shapeTemplate = candidate
+                }
             }
-            val score = if (union == 0) 0f else 2f * intersection / (active + templates[t].count { it })
-            if (score > bestScore) {
-                secondScore = bestScore
-                bestScore = score
-                bestIndex = t
-            } else if (score > secondScore) secondScore = score
+            if (shapeScore > bestShapeScore) {
+                secondShapeScore = bestShapeScore
+                bestShapeScore = shapeScore
+                bestIndex = shapeTemplate
+            } else if (shapeScore > secondShapeScore) {
+                secondShapeScore = shapeScore
+            }
         }
-        if (bestIndex < 0 || bestScore < 0.70f || bestScore - secondScore < 0.008f) return null
+        if (bestIndex < 0 || bestShapeScore < 0.70f || bestShapeScore - secondShapeScore < 0.035f) return null
 
         val template = templates[bestIndex]
         var totalLum = 0f
@@ -191,7 +200,7 @@ class LiveBoardRecognizer(context: Context) {
         val delta = totalLum / count - backgroundLum
         val pieceType = PIECE_CODES[bestIndex].lowercaseChar()
         val piece = if (delta > -18f) pieceType.uppercaseChar() else pieceType
-        return piece to bestScore
+        return piece to bestShapeScore
     }
 
     companion object {
