@@ -73,7 +73,7 @@ class ChessLiveCoachService : Service() {
    val sx=bmp.width.toFloat()/small.width;val sy=bmp.height.toFloat()/small.height
    val found=models.detectCornersDigital(small)
    if(found.success && found.grid!=null){
-    val pos=models.classifyBoardDigital(small,found.grid,false)
+    val pos=models.classifyBoardDigital(small,found.grid,side)
     val placement=pos.fen.substringBefore(" ")
     if(lastPlacement.isNotEmpty() && placement!=lastPlacement) side=if(side=="w") "b" else "w"
     lastPlacement=placement
