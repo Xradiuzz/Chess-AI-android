@@ -29,10 +29,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import kotlin.math.abs
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class ChessOverlayService : Service() {
     companion object {
@@ -46,9 +48,10 @@ class ChessOverlayService : Service() {
     private var bubble: View? = null
     private var panel: View? = null
     private var boardView: ChessBoardPreviewView? = null
-    private var projectionArrowView: ChessMoveProjectionView? = null
-    @Volatile private var currentBoardRect: IntArray? = null
-    @Volatile private var currentBoardFlipped: Boolean = false
+    private var boardPlaceholder: View? = null
+    private var boardWindowParams: WindowManager.LayoutParams? = null
+    private var opacityLabel: TextView? = null
+    private val preferences by lazy { getSharedPreferences("chess_overlay", MODE_PRIVATE) }
     private var statusView: TextView? = null
     private var moveView: TextView? = null
     private var boardSize = 264
@@ -69,6 +72,9 @@ class ChessOverlayService : Service() {
     private var captureWakeLock: PowerManager.WakeLock? = null
     private var lastRecognitionAtMs = 0L
     private val recognitionBusy = AtomicBoolean(false)
+    private val pendingEngineRequest = AtomicReference<EngineRequest?>(null)
+    private val engineWorkerRunning = AtomicBoolean(false)
+    private data class EngineRequest(val fen: String, val placement: String)
     private val liveRecognizer by lazy { LiveBoardRecognizer(this) }
     private val positionTracker = ChessPositionTracker()
     private val stockfishDelegate = lazy { StockfishEngine(this) }
@@ -85,7 +91,6 @@ class ChessOverlayService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
         showBubble()
-        showProjectionArrow()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -230,9 +235,6 @@ class ChessOverlayService : Service() {
                                         }
                                         if (pendingPlacementFrames >= 1) {
                                             latestPlacement = result.placement
-                                            currentBoardRect = intArrayOf(result.left, result.top, result.side)
-                                            currentBoardFlipped = result.flipped
-                                            projectionArrowView?.post { projectionArrowView?.setBoard(result.left, result.top, result.side, result.flipped) }
                                             boardView?.post { boardView?.setPlacement(result.placement) }
                                             val fen = positionTracker.update(result.placement)
                                             if (fen == null) {
@@ -242,7 +244,6 @@ class ChessOverlayService : Service() {
                                                     latestBestMove = null
                                                     latestBestMovePlacement = null
                                                     boardView?.post { boardView?.setBestMove(null) }
-                                                    projectionArrowView?.post { projectionArrowView?.setMove(null, null) }
                                                 }
                                                 statusView?.post {
                                                     statusView?.text = "ПОЗИЦИЯ ВОССТАНАВЛИВАЕТСЯ · ${(result.confidence * 100).toInt()}%\nИщу пропущенные ходы по легальным позициям…"
@@ -256,7 +257,6 @@ class ChessOverlayService : Service() {
                                                 val cachedMove = latestBestMove
                                                 if (cachedMove != null) {
                                                     boardView?.post { boardView?.setBestMove(cachedMove) }
-                                                    projectionArrowView?.post { projectionArrowView?.setMove(cachedMove, result.placement) }
                                                 }
                                                 statusView?.post {
                                                     statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
@@ -265,7 +265,6 @@ class ChessOverlayService : Service() {
                                                 lastAnalyzedFen = fen
                                                 latestBestMove = null
                                                 boardView?.post { boardView?.setBestMove(null) }
-                                                projectionArrowView?.post { projectionArrowView?.setMove(null, null) }
                                                 moveView?.post { moveView?.text = "STOCKFISH · АНАЛИЗ…" }
                                                 statusView?.post {
                                                     statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
@@ -283,7 +282,6 @@ class ChessOverlayService : Service() {
                                                             moveView?.post {
                                                                 if (lastAnalyzedFen == fen && latestBestMove == bestMove) {
                                                                     boardView?.setBestMove(bestMove)
-                                                                    projectionArrowView?.setMove(bestMove, result.placement)
                                                                     moveView?.text = "ЛУЧШИЙ ХОД · $moveDescription\nUCI: $bestMove"
                                                                 }
                                                             }
@@ -477,27 +475,15 @@ class ChessOverlayService : Service() {
         wm.addView(b, bubbleParams)
     }
 
-    private fun showProjectionArrow() {
-        val view = ChessMoveProjectionView(this)
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START }
-        projectionArrowView = view
-        currentBoardRect?.let { view.setBoard(it[0], it[1], it[2], currentBoardFlipped) }
-        runCatching { wm.addView(view, params) }
-    }
-
     private fun togglePanel() {
         if (expanded) {
-            projectionArrowView?.let { runCatching { wm.removeView(it) } }
-        projectionArrowView = null
-        panel?.let { runCatching { wm.removeView(it) } }
+            boardView?.let { runCatching { wm.removeView(it) } }
+            boardWindowParams = null
+            panel?.let { runCatching { wm.removeView(it) } }
             panel = null
             boardView = null
+            boardPlaceholder = null
+            opacityLabel = null
             statusView = null
             moveView = null
             expanded = false
@@ -534,6 +520,14 @@ class ChessOverlayService : Service() {
             setOnClickListener { togglePanel() }
         }
         header.addView(title, LinearLayout.LayoutParams(0, dp(40), 1f))
+        val dragHandle = TextView(this).apply {
+            text = "⠿"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            background = rounded(Color.rgb(38, 47, 57), dp(18).toFloat())
+        }
+        header.addView(dragHandle, LinearLayout.LayoutParams(dp(38), dp(38)))
         header.addView(close, LinearLayout.LayoutParams(dp(38), dp(38)))
         root.addView(header)
 
@@ -545,8 +539,10 @@ class ChessOverlayService : Service() {
             gravity = Gravity.CENTER_HORIZONTAL
             topMargin = dp(5)
         }
-        root.addView(board, boardParams)
+        val placeholder = View(this).apply { setBackgroundColor(Color.TRANSPARENT) }
+        root.addView(placeholder, boardParams)
         boardView = board
+        boardPlaceholder = placeholder
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -563,6 +559,38 @@ class ChessOverlayService : Service() {
         controls.addView(sizeLabel, LinearLayout.LayoutParams(dp(90), dp(38)))
         controls.addView(control("+") { resizeBoard(24) }, LinearLayout.LayoutParams(dp(46), dp(38)))
         root.addView(controls)
+
+        val opacityRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(5), dp(2), 0)
+        }
+        val transparency = preferences.getInt("board_transparency", 35).coerceIn(20, 85)
+        val opacityText = TextView(this).apply {
+            text = "ПРОЗРАЧНОСТЬ · $transparency%"
+            textSize = 10f
+            setTextColor(Color.LTGRAY)
+        }
+        opacityLabel = opacityText
+        val opacitySeek = SeekBar(this).apply {
+            max = 65
+            progress = transparency - 20
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val value = (20 + progress).coerceIn(20, 85)
+                    opacityText.text = "ПРОЗРАЧНОСТЬ · $value%"
+                    preferences.edit().putInt("board_transparency", value).apply()
+                    boardWindowParams?.let { params ->
+                        params.alpha = 1f - value / 100f
+                        boardView?.let { runCatching { wm.updateViewLayout(it, params) } }
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        opacityRow.addView(opacityText)
+        opacityRow.addView(opacitySeek, LinearLayout.LayoutParams(-1, dp(34)))
+        root.addView(opacityRow)
 
         val bestMove = TextView(this).apply {
             text = if (latestPlacement != null && latestBestMove != null) {
@@ -589,8 +617,24 @@ class ChessOverlayService : Service() {
         panelParams.x = dp(8)
         panelParams.y = dp(290)
         panel = root
-        board.setOnTouchListener(PanelDragListener(root, panelParams))
         wm.addView(root, panelParams)
+        dragHandle.setOnTouchListener(PanelDragListener(root, panelParams) {
+            boardWindowParams?.let { params ->
+                params.x = panelParams.x + dp(12)
+                params.y = panelParams.y + dp(55)
+                boardView?.let { runCatching { wm.updateViewLayout(it, params) } }
+            }
+        })
+        val boardParamsWindow = overlayParams(dp(boardSize), dp(boardSize)).apply {
+            x = panelParams.x + dp(12)
+            y = panelParams.y + dp(55)
+            flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            alpha = 1f - preferences.getInt("board_transparency", 35).coerceIn(20, 85) / 100f
+        }
+        boardWindowParams = boardParamsWindow
+        wm.addView(board, boardParamsWindow)
     }
 
     private fun control(label: String, action: () -> Unit) = TextView(this).apply {
@@ -607,14 +651,20 @@ class ChessOverlayService : Service() {
         val board = boardView ?: return
         boardParams.width = dp(boardSize)
         boardParams.height = dp(boardSize)
-        board.layoutParams = boardParams
+        boardPlaceholder?.layoutParams = boardParams
         panelParams.width = dp(boardSize + 24)
         panel?.let { wm.updateViewLayout(it, panelParams) }
+        boardWindowParams?.let { params ->
+            params.width = dp(boardSize)
+            params.height = dp(boardSize)
+            runCatching { wm.updateViewLayout(board, params) }
+        }
     }
 
     private inner class PanelDragListener(
         private val target: View,
-        private val params: WindowManager.LayoutParams
+        private val params: WindowManager.LayoutParams,
+        private val onMoved: () -> Unit = {}
     ) : View.OnTouchListener {
         private var startX = 0
         private var startY = 0
@@ -633,6 +683,7 @@ class ChessOverlayService : Service() {
                     params.x = startX + (event.rawX - touchX).toInt()
                     params.y = startY + (event.rawY - touchY).toInt()
                     runCatching { wm.updateViewLayout(target, params) }
+                    onMoved()
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
@@ -682,9 +733,13 @@ class ChessOverlayService : Service() {
 
     override fun onDestroy() {
         stopCapture()
+        boardView?.let { runCatching { wm.removeView(it) } }
         panel?.let { runCatching { wm.removeView(it) } }
         bubble?.let { runCatching { wm.removeView(it) } }
         panel = null
+        boardView = null
+        boardPlaceholder = null
+        boardWindowParams = null
         bubble = null
         recognitionExecutor.shutdownNow()
         engineExecutor.shutdownNow()
