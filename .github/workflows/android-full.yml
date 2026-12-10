@@ -123,13 +123,14 @@ jobs:
                 const binary = atob(result.imageBase64)
                 const bytes = new Uint8Array(binary.length)
                 for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-                const file = new File([bytes], 'screen-capture.jpg', { type: 'image/jpeg' })
-                await handleUpload(file, false)
+                return new File([bytes], 'screen-capture.jpg', { type: 'image/jpeg' })
               } catch (e) {
-                setLoading(false)
                 setError(e?.message || 'Не удалось получить снимок экрана.')
+                throw e
+              } finally {
+                setLoading(false)
               }
-            }, [handleUpload])
+            }, [])
           
           '''
               source = source.replace(marker, handler + marker)
@@ -145,13 +146,31 @@ jobs:
               "export default function UploadStep({ onUpload, onStartFromScratch, onImportPgn, onImportFen, loading })",
               "export default function UploadStep({ onUpload, onScreenCapture, onStartFromScratch, onImportPgn, onImportFen, loading })"
           )
+          if "const handleScreenCapture = useCallback" not in source:
+              marker = "  // Final step -- actually hands the (now cropped) image off to detection.\\n  const submitFile = useCallback((file) => {"
+              handler = '''
+            // Capture another app through MediaProjection, then send the image
+            // through the same crop/confirmation flow as a camera or gallery image.
+            const handleScreenCapture = useCallback(async (event) => {
+              event?.stopPropagation()
+              if (!onScreenCapture || loading) return
+              try {
+                const file = await onScreenCapture()
+                handleFile(file)
+              } catch (_) {
+                // The parent surfaces the native capture error in the app banner.
+              }
+            }, [onScreenCapture, loading, handleFile])
+
+          '''
+              source = source.replace(marker, handler + marker)
           if "Capture current screen" not in source:
               marker = "        {/* Mode hint */}"
               button = '''
                 {Capacitor.isNativePlatform() && !isPhysical && onScreenCapture && (
                   <button
                     type="button"
-                    onClick={onScreenCapture}
+                    onClick={handleScreenCapture}
                     disabled={loading}
                     className="flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium disabled:opacity-50"
                     style={{ background: 'var(--felt)', color: 'var(--ivory)', border: '1px solid var(--felt-bright)' }}
