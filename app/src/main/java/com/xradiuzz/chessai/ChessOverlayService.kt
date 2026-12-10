@@ -44,7 +44,7 @@ class ChessOverlayService : Service() {
     private lateinit var wm: WindowManager
     private var bubble: View? = null
     private var panel: View? = null
-    private var boardView: TextView? = null
+    private var boardView: ChessBoardPreviewView? = null
     private var statusView: TextView? = null
     private var boardSize = 264
     private var expanded = false
@@ -196,7 +196,7 @@ class ChessOverlayService : Service() {
                                         if (result == null) {
                                             statusView?.text = "ДОСКА НЕ РАСПОЗНАНА\nПроверьте, что вся доска видна. Низкая уверенность — позиция не принята."
                                         } else {
-                                            boardView?.text = placementToUnicode(result.placement)
+                                            boardView?.setPlacement(result.placement)
                                             statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect} · Очередь хода пока не определена."
                                         }
                                     }
@@ -367,14 +367,8 @@ class ChessOverlayService : Service() {
         header.addView(close, LinearLayout.LayoutParams(dp(38), dp(38)))
         root.addView(header)
 
-        val board = TextView(this).apply {
-            text = "♜ ♞ ♝ ♛ ♚ ♝ ♞ ♜\n♟ ♟ ♟ ♟ ♟ ♟ ♟ ♟\n· · · · · · · ·\n· · · · · · · ·\n· · · · · · · ·\n· · · · · · · ·\n♙ ♙ ♙ ♙ ♙ ♙ ♙ ♙\n♖ ♘ ♗ ♕ ♔ ♗ ♘ ♖"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            typeface = Typeface.MONOSPACE
-            setTextColor(Color.WHITE)
-            background = rounded(Color.rgb(50, 67, 59), dp(10).toFloat())
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+        val board = ChessBoardPreviewView(this).apply {
+            setPlacement("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR")
         }
         boardParams = LinearLayout.LayoutParams(dp(boardSize), dp(boardSize)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
