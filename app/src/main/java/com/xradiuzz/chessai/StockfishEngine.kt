@@ -6,23 +6,44 @@ import java.io.BufferedWriter
 import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /** Local Stockfish UCI process. All calls are serialized on the caller's worker thread. */
 class StockfishEngine(private val context: Context) : AutoCloseable {
     private var process: Process? = null
     private var writer: BufferedWriter? = null
-    private var reader: BufferedReader? = null
+    private var outputLines: LinkedBlockingQueue<String>? = null
 
     @Synchronized
     fun bestMove(fen: String, moveTimeMs: Int = 900): String {
         ensureStarted()
         send("position fen $fen")
         send("go movetime $moveTimeMs")
+
+        val timeoutMs = moveTimeMs.toLong() + 15_000L
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         while (true) {
-            val line = reader?.readLine() ?: throw IllegalStateException("Stockfish завершил работу")
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0L) {
+                closeProcess()
+                throw IllegalStateException("Stockfish timeout: bestmove не получен за ${timeoutMs} мс")
+            }
+            val line = outputLines?.poll(remaining, TimeUnit.NANOSECONDS)
+                ?: run {
+                    val running = process?.isAlive == true
+                    val exit = if (!running) runCatching { process?.exitValue() }.getOrNull() else null
+                    closeProcess()
+                    throw IllegalStateException(
+                        if (exit != null) "Stockfish завершился с кодом $exit до bestmove"
+                        else "Stockfish не ответил на bestmove"
+                    )
+                }
             if (line.startsWith("bestmove ")) {
                 val move = line.substringAfter("bestmove ").substringBefore(' ').trim()
-                if (move.isBlank() || move == "0000") throw IllegalStateException("Для позиции нет допустимого хода")
+                if (move.isBlank() || move == "0000") {
+                    throw IllegalStateException("Для позиции нет допустимого хода")
+                }
                 return move
             }
         }
@@ -47,26 +68,56 @@ class StockfishEngine(private val context: Context) : AutoCloseable {
             .start()
         process = started
         writer = BufferedWriter(OutputStreamWriter(started.outputStream))
-        reader = BufferedReader(InputStreamReader(started.inputStream))
+        val lines = LinkedBlockingQueue<String>()
+        outputLines = lines
+        Thread({
+            try {
+                BufferedReader(InputStreamReader(started.inputStream)).use { reader ->
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        lines.offer(line)
+                    }
+                }
+            } catch (error: Exception) {
+                lines.offer("info string reader-error: ${error.message}")
+            }
+        }, "Stockfish-UCI-Reader").apply {
+            isDaemon = true
+            start()
+        }
 
         send("uci")
-        readUntil("uciok")
+        readUntil("uciok", 15_000)
         send("setoption name Threads value 2")
         send("setoption name Hash value 96")
         send("isready")
-        readUntil("readyok")
+        readUntil("readyok", 15_000)
     }
 
     private fun send(command: String) {
-        val out = writer ?: throw IllegalStateException("UCI input is unavailable")
+        val out = writer ?: throw IllegalStateException("Stockfish UCI input is unavailable")
         out.write(command)
         out.newLine()
         out.flush()
     }
 
-    private fun readUntil(expected: String) {
+    private fun readUntil(expected: String, timeoutMs: Long) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         while (true) {
-            val line = reader?.readLine() ?: throw IllegalStateException("Stockfish не ответил на $expected")
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0L) {
+                closeProcess()
+                throw IllegalStateException("Stockfish startup timeout: не получен $expected")
+            }
+            val line = outputLines?.poll(remaining, TimeUnit.NANOSECONDS)
+                ?: run {
+                    val exit = runCatching { process?.exitValue() }.getOrNull()
+                    closeProcess()
+                    throw IllegalStateException(
+                        if (exit != null) "Stockfish завершился с кодом $exit до $expected"
+                        else "Stockfish не ответил на $expected"
+                    )
+                }
             if (line.trim() == expected) return
         }
     }
@@ -77,7 +128,7 @@ class StockfishEngine(private val context: Context) : AutoCloseable {
         runCatching { process?.destroy() }
         process = null
         writer = null
-        reader = null
+        outputLines = null
     }
 
     @Synchronized
