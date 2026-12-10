@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
+import android.provider.Settings
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
@@ -21,6 +23,7 @@ class MainActivity : Activity() {
     private lateinit var details: TextView
     private lateinit var fenInput: EditText
     private val captureRequestCode = 4101
+    private val overlayRequestCode = 4102
 
     private val captureReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -65,6 +68,10 @@ class MainActivity : Activity() {
         }
         root.addView(status, matchWrap())
         root.addView(Button(this).apply {
+            text = "Открыть Chess.com с оверлеем"
+            setOnClickListener { startChessExperience() }
+        }, matchWrap())
+        root.addView(Button(this).apply {
             text = "Сделать снимок экрана"
             setOnClickListener { requestScreenCapture() }
         }, matchWrap())
@@ -98,6 +105,30 @@ class MainActivity : Activity() {
             setPadding(0, 10, 0, 0)
         }, matchWrap())
         setContentView(ScrollView(this).apply { addView(root) })
+        if (Settings.canDrawOverlays(this)) {
+            status.post { startChessExperience() }
+        } else {
+            status.text = "Для плавающего окна разреши отображение поверх других приложений."
+        }
+    }
+
+    private fun startChessExperience() {
+        if (!Settings.canDrawOverlays(this)) {
+            val permissionIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            startActivityForResult(permissionIntent, overlayRequestCode)
+            status.text = "Разреши Chess AI показываться поверх других приложений."
+            return
+        }
+        try {
+            startService(Intent(this, ChessOverlayService::class.java))
+            val chessIntent = packageManager.getLaunchIntentForPackage("com.chess")
+                ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://www.chess.com/play/online"))
+            chessIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(chessIntent)
+            status.text = "Chess.com открыт. Плавающая панель запущена."
+        } catch (error: Exception) {
+            status.text = "Не удалось открыть Chess.com: " + (error.message ?: "ошибка")
+        }
     }
 
     private fun analyzePosition() {
@@ -133,6 +164,11 @@ class MainActivity : Activity() {
     @Deprecated("Compatibility callback for the initial project.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == overlayRequestCode) {
+            if (Settings.canDrawOverlays(this)) startChessExperience()
+            else status.text = "Разрешение на плавающее окно не выдано."
+            return
+        }
         if (requestCode != captureRequestCode) return
         if (resultCode != RESULT_OK || data == null) {
             status.text = "Разрешение на захват не предоставлено."
