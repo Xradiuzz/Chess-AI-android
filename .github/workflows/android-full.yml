@@ -67,7 +67,7 @@ jobs:
           if "registerPlugin(ChessScreenCapturePlugin.class);" not in source:
               source = source.replace(
                   "registerPlugin(ChessOfflinePlugin.class);",
-                  "registerPlugin(ChessOfflinePlugin.class);\\n        registerPlugin(ChessScreenCapturePlugin.class);"
+                  "registerPlugin(ChessOfflinePlugin.class);\n        registerPlugin(ChessScreenCapturePlugin.class);"
               )
           main.write_text(source)
 
@@ -76,16 +76,16 @@ jobs:
           if "FOREGROUND_SERVICE_MEDIA_PROJECTION" not in source:
               source = source.replace(
                   "<application",
-                  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\\n'
-                  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />\\n'
+                  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
+                  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />\n'
                   '<application',
                   1
               )
           if 'android:name=".ScreenCaptureService"' not in source:
               source = source.replace(
                   "</application>",
-                  '    <service android:name=".ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />\\n'
-                  '    <receiver android:name=".ScreenCaptureActionReceiver" android:exported="false" />\\n'
+                  '    <service android:name=".ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />\n'
+                  '    <receiver android:name=".ScreenCaptureActionReceiver" android:exported="false" />\n'
                   "</application>"
               )
           manifest.write_text(source)
@@ -112,7 +112,7 @@ jobs:
               "import { detectCorners, classify, captureScreen } from './api/chessNative'"
           )
           if "const handleScreenCapture" not in source:
-              marker = "  return (\\n    <div className=\"flex flex-col h-screen"
+              marker = "  return (\n    <div className=\"flex flex-col h-screen"
               handler = '''
             const handleScreenCapture = useCallback(async () => {
               clearError()
@@ -133,7 +133,7 @@ jobs:
               source = source.replace(marker, handler + marker)
           source = source.replace(
               "              onUpload={handleUpload}",
-              "              onUpload={handleUpload}\\n              onScreenCapture={handleScreenCapture}"
+              "              onUpload={handleUpload}\n              onScreenCapture={handleScreenCapture}"
           )
           app.write_text(source)
 
