@@ -89,7 +89,7 @@ class ChessLiveCoachService : Service() {
       val row=8-rank;val g=found.grid!!
       val x=(g[row][file][0]+g[row][file+1][0]+g[row+1][file][0]+g[row+1][file+1][0])/4f
       val y=(g[row][file][1]+g[row][file+1][1]+g[row+1][file][1]+g[row+1][file+1][1])/4f
-      return PointF(x*sx,y*sy)
+      return PointF(x.toFloat()*sx,y.toFloat()*sy)
      }
      CoachArrow(center(ff,fr),center(tf,tr),idx,m.san,if(m.evalType=="mate")"M"+(m.mateIn?: "") else String.format("%.1f",(m.evalCp?:0)/100.0))
     }
