@@ -15,13 +15,6 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Download experimental recognition model
-        run: |
-          mkdir -p app/src/main/assets/models
-          curl --fail --location --retry 3 --output app/src/main/assets/models/chessquerieslite-vits-644-int8.onnx https://huggingface.co/joelseytre/chessqueries/resolve/a8a5cbadbcb38d4a6864c72ef9322f6b87de4508/chessquerieslite-vits-644-int8.onnx
-          test $(stat -c%s app/src/main/assets/models/chessquerieslite-vits-644-int8.onnx) -gt 30000000
-          curl --fail --location --output app/src/main/assets/models/CHESSQUERIES-LICENSE.txt https://huggingface.co/joelseytre/chessqueries/resolve/main/LICENSE
-          curl --fail --location --output app/src/main/assets/models/CHESSQUERIES-NOTICE.txt https://huggingface.co/joelseytre/chessqueries/resolve/main/NOTICE
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK
