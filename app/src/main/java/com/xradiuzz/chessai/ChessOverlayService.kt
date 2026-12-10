@@ -214,31 +214,56 @@ class ChessOverlayService : Service() {
                                         }
                                         if (pendingPlacementFrames >= 2) {
                                             latestPlacement = result.placement
-                                            latestBestMove = null
-                                            boardView?.post { boardView?.setPlacement(result.placement); boardView?.setBestMove(null) }
+                                            boardView?.post { boardView?.setPlacement(result.placement) }
                                             val fen = positionTracker.update(result.placement)
                                             if (fen == null) {
+                                                // Do not discard the previous arrow while the tracker
+                                                // attempts to bridge missed intermediate board frames.
                                                 statusView?.post {
-                                                    statusView?.text = "ФИГУРЫ НАЙДЕНЫ · ${(result.confidence * 100).toInt()}%\nДля синхронизации начните с начальной позиции партии."
+                                                    statusView?.text = "ПОЗИЦИЯ ВОССТАНАВЛИВАЕТСЯ · ${(result.confidence * 100).toInt()}%\nИщу пропущенные ходы по легальным позициям…"
                                                 }
-                                                moveView?.post { moveView?.text = "STOCKFISH · ОЖИДАНИЕ СИНХРОНИЗАЦИИ" }
-                                            } else if (fen != lastAnalyzedFen) {
+                                                if (latestBestMove == null) {
+                                                    moveView?.post { moveView?.text = "STOCKFISH · СИНХРОНИЗАЦИЯ ПОЗИЦИИ" }
+                                                }
+                                            } else if (fen == lastAnalyzedFen) {
+                                                // A repeated frame is not a new move: preserve and redraw
+                                                // the cached recommendation instead of clearing its arrow.
+                                                val cachedMove = latestBestMove
+                                                if (cachedMove != null) {
+                                                    boardView?.post { boardView?.setBestMove(cachedMove) }
+                                                }
+                                                statusView?.post {
+                                                    statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
+                                                }
+                                            } else {
                                                 lastAnalyzedFen = fen
+                                                latestBestMove = null
+                                                boardView?.post { boardView?.setBestMove(null) }
+                                                moveView?.post { moveView?.text = "STOCKFISH · АНАЛИЗ…" }
                                                 statusView?.post {
                                                     statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
                                                 }
                                                 try {
                                                     val bestMove = stockfish.bestMove(fen)
-                                                    latestBestMove = bestMove
-                                                    moveView?.post {
-                                                        boardView?.setBestMove(bestMove)
-                                                        moveView?.text = "ЛУЧШИЙ ХОД · ${describeMove(result.placement, bestMove)}\nUCI: $bestMove"
+                                                    // Ignore an obsolete result if a newer position has
+                                                    // already superseded this analysis.
+                                                    if (lastAnalyzedFen == fen) {
+                                                        latestBestMove = bestMove
+                                                        val moveDescription = describeMove(result.placement, bestMove)
+                                                        moveView?.post {
+                                                            if (lastAnalyzedFen == fen && latestBestMove == bestMove) {
+                                                                boardView?.setBestMove(bestMove)
+                                                                moveView?.text = "ЛУЧШИЙ ХОД · $moveDescription\nUCI: $bestMove"
+                                                            }
+                                                        }
                                                     }
                                                 } catch (engineError: Exception) {
-                                                    statusView?.post {
-                                                        statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА, НО ДВИЖОК НЕ ОТВЕТИЛ\n${engineError.message ?: engineError.javaClass.simpleName}"
+                                                    if (lastAnalyzedFen == fen) {
+                                                        statusView?.post {
+                                                            statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА, НО ДВИЖОК НЕ ОТВЕТИЛ\n${engineError.message ?: engineError.javaClass.simpleName}"
+                                                        }
+                                                        moveView?.post { moveView?.text = "STOCKFISH · ОШИБКА АНАЛИЗА" }
                                                     }
-                                                    moveView?.post { moveView?.text = "STOCKFISH · ОШИБКА ЗАПУСКА" }
                                                 }
                                             }
                                         } else {
