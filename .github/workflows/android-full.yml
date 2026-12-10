@@ -156,8 +156,8 @@ jobs:
               "export default function UploadStep({ onUpload, onScreenCapture, onStartFromScratch, onImportPgn, onImportFen, loading })"
           )
           if "const handleScreenCapture = useCallback" not in source:
-              marker = "  // Pinned to @capacitor/camera@8.0.x (pre-8.1.0 rewrite) specifically so CameraSource.Prompt is available"
-              handler = '''
+              marker = "  const handleCameraOrGallery = useCallback"
+              handler = \'\'\'
             // Capture another app through MediaProjection, then send the image
             // through the same crop/confirmation flow as a camera or gallery image.
             const handleScreenCapture = useCallback(async (event) => {
@@ -171,8 +171,11 @@ jobs:
               }
             }, [onScreenCapture, loading, handleFile])
 
-          '''
-              source = source.replace(marker, handler + marker)
+          \'\'\'
+              if marker not in source:
+                  raise SystemExit("Could not find handleCameraOrGallery insertion point")
+              source = source.replace(marker, handler + marker, 1)
+
           if "Capture current screen" not in source:
               marker = "        {/* Mode hint */}"
               button = '''
