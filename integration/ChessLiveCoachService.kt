@@ -450,9 +450,9 @@ class ChessLiveCoachService : Service() {
                 setTextColor(0xFFB8C5D3.toInt())
                 gravity = Gravity.CENTER_VERTICAL
             }
-            panel.addView(turnInfo, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
+            panel.addView(turnInfo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(22)))
 
-            val board = LinearLayout(context).apply { orientation = VERTICAL }
+            val board = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             for (row in 0 until 8) {
                 val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                 for (col in 0 until 8) {
@@ -466,9 +466,9 @@ class ChessLiveCoachService : Service() {
                     lp.setMargins(dp(1), dp(1), dp(1), dp(1))
                     line.addView(cell, lp)
                 }
-                board.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
+                board.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)))
             }
-            panel.addView(board, LayoutParams(LayoutParams.MATCH_PARENT, dp(288)))
+            panel.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(288)))
 
             info.apply {
                 text = "Ищу шахматную доску на экране"
@@ -477,7 +477,7 @@ class ChessLiveCoachService : Service() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(7), 0, 0)
             }
-            panel.addView(info, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+            panel.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
             addView(panel, LinearLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT))
 
             var downRawX = 0f
@@ -532,7 +532,7 @@ class ChessLiveCoachService : Service() {
             header.text = if (expanded) "♟   CHESS AI LIVE     ▾" else "♟"
             header.textSize = if (expanded) 14f else 25f
             header.background = rounded(0xFF202A35.toInt(), if (expanded) 12f else 28f)
-            header.layoutParams = LinearLayout.LayoutParams(if (expanded) dp(300) else dp(56), dp(56))
+            header.layoutParams = LinearLayout.LinearLayout.LayoutParams(if (expanded) dp(300) else dp(56), dp(56))
             val params = layoutParams as? WindowManager.LayoutParams
             if (params != null) {
                 params.width = if (expanded) dp(300) else dp(56)
