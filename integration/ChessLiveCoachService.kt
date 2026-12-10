@@ -416,7 +416,7 @@ class ChessLiveCoachService : Service() {
         private val density = resources.displayMetrics.density
 
         init {
-            orientation = VERTICAL
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.TRANSPARENT)
 
             header.apply {
@@ -428,12 +428,12 @@ class ChessLiveCoachService : Service() {
                 isClickable = true
                 isFocusable = false
             }
-            addView(header, LayoutParams(dp(56), dp(56)))
+            addView(header, LinearLayout.LayoutParams(dp(56), dp(56)))
 
-            panel.orientation = VERTICAL
+            panel.orientation = LinearLayout.VERTICAL
             panel.setPadding(dp(10), dp(8), dp(10), dp(10))
             panel.background = rounded(0xF21B222C.toInt(), 16f)
-            panel.visibility = GONE
+            panel.visibility = View.GONE
 
             val panelTitle = TextView(context).apply {
                 text = "МИНИ-ДОСКА · LIVE"
@@ -442,7 +442,7 @@ class ChessLiveCoachService : Service() {
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER_VERTICAL
             }
-            panel.addView(panelTitle, LayoutParams(LayoutParams.MATCH_PARENT, dp(24)))
+            panel.addView(panelTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24)))
 
             turnInfo.apply {
                 text = "Ожидаю распознавание доски…"
@@ -454,7 +454,7 @@ class ChessLiveCoachService : Service() {
 
             val board = LinearLayout(context).apply { orientation = VERTICAL }
             for (row in 0 until 8) {
-                val line = LinearLayout(context).apply { orientation = HORIZONTAL }
+                val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
                 for (col in 0 until 8) {
                     val cell = TextView(context).apply {
                         gravity = Gravity.CENTER
@@ -462,7 +462,7 @@ class ChessLiveCoachService : Service() {
                         setTextColor(0xFF17202A.toInt())
                     }
                     squares[row][col] = cell
-                    val lp = LayoutParams(0, dp(34), 1f)
+                    val lp = LinearLayout.LayoutParams(0, dp(34), 1f)
                     lp.setMargins(dp(1), dp(1), dp(1), dp(1))
                     line.addView(cell, lp)
                 }
@@ -478,7 +478,7 @@ class ChessLiveCoachService : Service() {
                 setPadding(0, dp(7), 0, 0)
             }
             panel.addView(info, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
-            addView(panel, LayoutParams(dp(300), LayoutParams.WRAP_CONTENT))
+            addView(panel, LinearLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT))
 
             var downRawX = 0f
             var downRawY = 0f
@@ -528,21 +528,21 @@ class ChessLiveCoachService : Service() {
 
         private fun setExpanded(value: Boolean) {
             expanded = value
-            panel.visibility = if (expanded) VISIBLE else GONE
+            panel.visibility = if (expanded) View.VISIBLE else View.GONE
             header.text = if (expanded) "♟   CHESS AI LIVE     ▾" else "♟"
             header.textSize = if (expanded) 14f else 25f
             header.background = rounded(0xFF202A35.toInt(), if (expanded) 12f else 28f)
-            header.layoutParams = LayoutParams(if (expanded) dp(300) else dp(56), dp(56))
+            header.layoutParams = LinearLayout.LayoutParams(if (expanded) dp(300) else dp(56), dp(56))
             val params = layoutParams as? WindowManager.LayoutParams
             if (params != null) {
                 params.width = if (expanded) dp(300) else dp(56)
-                params.height = LayoutParams.WRAP_CONTENT
+                params.height = ViewGroup.LayoutParams.WRAP_CONTENT
                 try { windowManager.updateViewLayout(this, params) } catch (_: Exception) { }
             }
         }
 
         fun setCaptureHidden(hidden: Boolean) {
-            visibility = if (hidden) GONE else VISIBLE
+            visibility = if (hidden) View.GONE else View.VISIBLE
         }
 
         fun setStatus(value: String) {
