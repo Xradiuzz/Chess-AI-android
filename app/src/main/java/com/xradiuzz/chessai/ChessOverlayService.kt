@@ -67,6 +67,8 @@ class ChessOverlayService : Service() {
     private val stockfishDelegate = lazy { StockfishEngine(this) }
     private val stockfish by stockfishDelegate
     private var lastAnalyzedFen: String? = null
+    private var pendingPlacement: String? = null
+    private var pendingPlacementFrames = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -198,26 +200,43 @@ class ChessOverlayService : Service() {
                                 try {
                                     val result = liveRecognizer.recognize(frame)
                                     if (result == null) {
+                                        pendingPlacement = null
+                                        pendingPlacementFrames = 0
                                         statusView?.post {
                                             statusView?.text = "ДОСКА НЕ РАСПОЗНАНА\nПроверьте стандартную зелёно-кремовую тему и видимость всей доски."
                                         }
                                     } else {
-                                        boardView?.post { boardView?.setPlacement(result.placement) }
-                                        val fen = positionTracker.update(result.placement)
-                                        if (fen == null) {
-                                            statusView?.post {
-                                                statusView?.text = "ФИГУРЫ НАЙДЕНЫ · \${(result.confidence * 100).toInt()}%\nДля синхронизации начните с начальной позиции партии."
+                                        if (pendingPlacement == result.placement) pendingPlacementFrames++ else {
+                                            pendingPlacement = result.placement
+                                            pendingPlacementFrames = 1
+                                        }
+                                        if (pendingPlacementFrames >= 2) {
+                                            boardView?.post { boardView?.setPlacement(result.placement) }
+                                            val fen = positionTracker.update(result.placement)
+                                            if (fen == null) {
+                                                statusView?.post {
+                                                    statusView?.text = "ФИГУРЫ НАЙДЕНЫ · ${(result.confidence * 100).toInt()}%\nДля синхронизации начните с начальной позиции партии."
+                                                }
+                                                moveView?.post { moveView?.text = "STOCKFISH · ОЖИДАНИЕ СИНХРОНИЗАЦИИ" }
+                                            } else if (fen != lastAnalyzedFen) {
+                                                lastAnalyzedFen = fen
+                                                statusView?.post {
+                                                    statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
+                                                }
+                                                try {
+                                                    val bestMove = stockfish.bestMove(fen)
+                                                    moveView?.post {
+                                                        moveView?.text = "ЛУЧШИЙ ХОД · ${describeMove(result.placement, bestMove)}\nUCI: $bestMove"
+                                                    }
+                                                } catch (engineError: Exception) {
+                                                    statusView?.post {
+                                                        statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА, НО ДВИЖОК НЕ ОТВЕТИЛ\n${engineError.message ?: engineError.javaClass.simpleName}"
+                                                    }
+                                                    moveView?.post { moveView?.text = "STOCKFISH · ОШИБКА ЗАПУСКА" }
+                                                }
                                             }
-                                            moveView?.post { moveView?.text = "STOCKFISH · ОЖИДАНИЕ СИНХРОНИЗАЦИИ" }
-                                        } else if (fen != lastAnalyzedFen) {
-                                            lastAnalyzedFen = fen
-                                            statusView?.post {
-                                                statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · \${(result.confidence * 100).toInt()}%\n\${result.boardRect}"
-                                            }
-                                            val bestMove = stockfish.bestMove(fen)
-                                            moveView?.post {
-                                                moveView?.text = "ЛУЧШИЙ ХОД · \${describeMove(result.placement, bestMove)}\nUCI: $bestMove"
-                                            }
+                                        } else {
+                                            statusView?.post { statusView?.text = "ПОДТВЕРЖДЕНИЕ ПОЗИЦИИ · 1/2 КАДРА" }
                                         }
                                     }
                                 } catch (error: Exception) {
@@ -338,7 +357,7 @@ class ChessOverlayService : Service() {
         }
         val from = uci.substring(0, 2)
         val to = uci.substring(2, 4)
-        val promotion = if (uci.length > 4) "=\${uci[4].uppercaseChar()}" else ""
+        val promotion = if (uci.length > 4) "=${uci[4].uppercaseChar()}" else ""
         return "$glyph $from → $to$promotion"
     }
 
