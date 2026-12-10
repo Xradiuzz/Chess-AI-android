@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val stableKeystorePath = System.getenv("CHESS_KEYSTORE_PATH")
+val stableKeystorePassword = System.getenv("CHESS_KEYSTORE_PASSWORD")
+val stableKeyAlias = System.getenv("CHESS_KEY_ALIAS")
+val stableKeyPassword = System.getenv("CHESS_KEY_PASSWORD")
+
 android {
     namespace = "com.xradiuzz.chessai"
     compileSdk = 35
@@ -12,6 +17,23 @@ android {
         targetSdk = 35
         versionCode = 4
         versionName = "0.4.0"
+    }
+    signingConfigs {
+        if (!stableKeystorePath.isNullOrBlank()) {
+            create("stable") {
+                storeFile = file(stableKeystorePath)
+                storePassword = stableKeystorePassword
+                keyAlias = stableKeyAlias
+                keyPassword = stableKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            if (!stableKeystorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
+        }
     }
     buildFeatures { compose = true }
     packaging {
