@@ -283,6 +283,7 @@ class ChessOverlayService : Service() {
                                                             moveView?.post {
                                                                 if (lastAnalyzedFen == fen && latestBestMove == bestMove) {
                                                                     boardView?.setBestMove(bestMove)
+                                                                    projectionArrowView?.setMove(bestMove, result.placement)
                                                                     moveView?.text = "ЛУЧШИЙ ХОД · $moveDescription\nUCI: $bestMove"
                                                                 }
                                                             }
