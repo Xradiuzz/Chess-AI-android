@@ -1,0 +1,99 @@
+name: Full offline chess assistant
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      # The full on-device vision pipeline is based on the MIT-licensed
+      # native Android port. Pinning the exact upstream revision makes builds reproducible.
+      - name: Checkout offline vision implementation
+        uses: actions/checkout@v4
+        with:
+          repository: shivanshbtr/Let-It-Chessify-apk
+          ref: 914d6f83cfaf76c2657965c83b96f3d9572ed65c
+          path: upstream
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: upstream/package-lock.json
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install frontend dependencies
+        working-directory: upstream
+        run: npm ci
+
+      - name: Fetch official Stockfish ARM64 binary
+        working-directory: upstream
+        run: |
+          chmod +x scripts/fetch-stockfish.sh
+          ./scripts/fetch-stockfish.sh
+
+      - name: Apply Chess AI application identity
+        working-directory: upstream
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const p = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+          p.appId = 'com.xradiuzz.chessai';
+          p.appName = 'Chess AI';
+          fs.writeFileSync('capacitor.config.json', JSON.stringify(p, null, 2) + '\n');
+          NODE
+          sed -i 's/applicationId "com\.letitchessify\.offline"/applicationId "com.xradiuzz.chessai"/' android/app/build.gradle
+          sed -i 's/com\.letitchessify\.offline/com.xradiuzz.chessai/g' android/app/src/main/res/values/strings.xml
+          sed -i 's/Let It Chessify/Chess AI/g' android/app/src/main/res/values/strings.xml
+          grep -RIl "Let It Chessify" src index.html 2>/dev/null | xargs -r sed -i 's/Let It Chessify/Chess AI/g'
+
+      - name: Build web assets and sync Android
+        working-directory: upstream
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Build Android APK
+        working-directory: upstream/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK
+        working-directory: upstream
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libstockfish.so"
+          echo "APK_SIZE=$(stat -c%s "$APK")" >> "$GITHUB_ENV"
+
+      - name: Upload full offline APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chess-AI-Full-debug
+          path: upstream/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
