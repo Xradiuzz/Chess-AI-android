@@ -52,7 +52,7 @@ jobs:
         run: |
           APK='app/build/outputs/apk/debug/app-debug.apk'
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -q "package: name='com.xradiuzz.chessai'"
+          aapt dump badging "$APK" | grep -q "package: name='com.xradiuzz.chessai'"
           echo "APK_SIZE=$(stat -c%s "$APK")" >> "$GITHUB_ENV"
 
       - name: Upload APK
