@@ -25,6 +25,8 @@ class ChessLiveCoachService : Service() {
  private lateinit var models: ModelRunner
  private lateinit var engine: StockfishEngine
  private var side="w"
+ private var lastPlacement=""
+ private var lastFen=""
  override fun onBind(intent: Intent?): IBinder?=null
  override fun onStartCommand(intent: Intent?,flags:Int,startId:Int):Int {
   if(intent?.action==ACTION_STOP){ stopCoach(); return START_NOT_STICKY }
@@ -32,7 +34,8 @@ class ChessLiveCoachService : Service() {
   side=intent?.getStringExtra(EXTRA_SIDE) ?: "w"
   if(Build.VERSION.SDK_INT>=26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Chess AI Live Coach",NotificationManager.IMPORTANCE_LOW))
   val stop=PendingIntent.getBroadcast(this,744,Intent(this,CoachActionReceiver::class.java).setAction(ACTION_STOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-  val note=Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_menu_search).setContentTitle("Chess AI — Live Coach").setContentText("Анализ экрана активен").setOngoing(true).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
+  val builder=if(Build.VERSION.SDK_INT>=26) Notification.Builder(this,CHANNEL) else Notification.Builder(this)
+  val note=builder.setSmallIcon(android.R.drawable.ic_menu_search).setContentTitle("Chess AI — Live Coach").setContentText("Анализ экрана активен").setOngoing(true).addAction(Notification.Action.Builder(null,"Остановить",stop).build()).build()
   if(Build.VERSION.SDK_INT>=29) startForeground(744,note,ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) else startForeground(744,note)
   try {
    check(Settings.canDrawOverlays(this)){"Нет разрешения отображаться поверх других приложений"}
@@ -70,8 +73,13 @@ class ChessLiveCoachService : Service() {
    val sx=bmp.width.toFloat()/small.width;val sy=bmp.height.toFloat()/small.height
    val found=models.detectCornersDigital(small)
    if(found.success && found.grid!=null){
-    val pos=models.classifyBoardDigital(small,found.grid,side)
-    val fen=pos.fen.substringBefore(" ")+" "+side+" - - 0 1"
+    val pos=models.classifyBoardDigital(small,found.grid,false)
+    val placement=pos.fen.substringBefore(" ")
+    if(lastPlacement.isNotEmpty() && placement!=lastPlacement) side=if(side=="w") "b" else "w"
+    lastPlacement=placement
+    val fen=placement+" "+side+" - - 0 1"
+    if(fen!=lastFen){
+    lastFen=fen
     val result=engine.analyze(fen,4)
     val arrows=result.bestMoves.mapIndexedNotNull{idx,m->
      if(m.uci.length<4)return@mapIndexedNotNull null
@@ -86,6 +94,7 @@ class ChessLiveCoachService : Service() {
      CoachArrow(center(ff,fr),center(tf,tr),idx,m.san,if(m.evalType=="mate")"M"+(m.mateIn?: "") else String.format("%.1f",(m.evalCp?:0)/100.0))
     }
     coachView?.post{coachView?.setPosition(arrows,"Лучшая: "+(result.bestMoves.firstOrNull()?.san?:"—"),pos.warnings.firstOrNull())}
+    }
    }else coachView?.post{coachView?.setStatus("Ищу шахматную доску")}
    if(small!==bmp)small.recycle();bmp.recycle()
   }catch(e:Exception){android.util.Log.w("ChessLiveCoach","frame error",e);coachView?.post{coachView?.setStatus("Ошибка распознавания — повтор")}}
