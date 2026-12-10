@@ -46,6 +46,7 @@ class ChessOverlayService : Service() {
     private var panel: View? = null
     private var boardView: ChessBoardPreviewView? = null
     private var statusView: TextView? = null
+    private var moveView: TextView? = null
     private var boardSize = 264
     private var expanded = false
     private lateinit var bubbleParams: WindowManager.LayoutParams
@@ -62,6 +63,9 @@ class ChessOverlayService : Service() {
     private val recognitionExecutor = Executors.newSingleThreadExecutor()
     private val recognitionBusy = AtomicBoolean(false)
     private val liveRecognizer by lazy { LiveBoardRecognizer(this) }
+    private val positionTracker = ChessPositionTracker()
+    private val stockfish by lazy { StockfishEngine(this) }
+    private var lastAnalyzedFen: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -192,12 +196,27 @@ class ChessOverlayService : Service() {
                             recognitionExecutor.execute {
                                 try {
                                     val result = liveRecognizer.recognize(frame)
-                                    statusView?.post {
-                                        if (result == null) {
-                                            statusView?.text = "ДОСКА НЕ РАСПОЗНАНА\nПроверьте, что вся доска видна. Низкая уверенность — позиция не принята."
-                                        } else {
-                                            boardView?.setPlacement(result.placement)
-                                            statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect} · Очередь хода пока не определена."
+                                    if (result == null) {
+                                        statusView?.post {
+                                            statusView?.text = "ДОСКА НЕ РАСПОЗНАНА\nПроверьте стандартную зелёно-кремовую тему и видимость всей доски."
+                                        }
+                                    } else {
+                                        boardView?.post { boardView?.setPlacement(result.placement) }
+                                        val fen = positionTracker.update(result.placement)
+                                        if (fen == null) {
+                                            statusView?.post {
+                                                statusView?.text = "ФИГУРЫ НАЙДЕНЫ · \${(result.confidence * 100).toInt()}%\nДля синхронизации начните с начальной позиции партии."
+                                            }
+                                            moveView?.post { moveView?.text = "STOCKFISH · ОЖИДАНИЕ СИНХРОНИЗАЦИИ" }
+                                        } else if (fen != lastAnalyzedFen) {
+                                            lastAnalyzedFen = fen
+                                            statusView?.post {
+                                                statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · \${(result.confidence * 100).toInt()}%\n\${result.boardRect}"
+                                            }
+                                            val bestMove = stockfish.bestMove(fen)
+                                            moveView?.post {
+                                                moveView?.text = "ЛУЧШИЙ ХОД · \${describeMove(result.placement, bestMove)}\nUCI: $bestMove"
+                                            }
                                         }
                                     }
                                 } catch (error: Exception) {
@@ -295,6 +314,33 @@ class ChessOverlayService : Service() {
         captureDensityDpi = 0
     }
 
+    private fun describeMove(placement: String, uci: String): String {
+        if (uci.length < 4) return uci
+        val rows = placement.split('/')
+        val file = uci[0] - 'a'
+        val rankIndex = 8 - (uci[1].digitToIntOrNull() ?: 1)
+        val piece = if (rankIndex in 0..7 && file in 0..7) {
+            var col = 0
+            var found = '.'
+            for (ch in rows[rankIndex]) {
+                if (ch in '1'..'8') col += ch.digitToInt()
+                else {
+                    if (col == file) { found = ch; break }
+                    col++
+                }
+            }
+            found
+        } else '.'
+        val glyph = when (piece.lowercaseChar()) {
+            'p' -> "♟"; 'n' -> "♞"; 'b' -> "♝"; 'r' -> "♜"; 'q' -> "♛"; 'k' -> "♚"
+            else -> "?"
+        }
+        val from = uci.substring(0, 2)
+        val to = uci.substring(2, 4)
+        val promotion = if (uci.length > 4) "=\${uci[4].uppercaseChar()}" else ""
+        return "$glyph $from → $to$promotion"
+    }
+
     private fun rounded(color: Int, radius: Float, stroke: Int = Color.TRANSPARENT) =
         GradientDrawable().apply {
             setColor(color)
@@ -330,6 +376,7 @@ class ChessOverlayService : Service() {
             panel = null
             boardView = null
             statusView = null
+            moveView = null
             expanded = false
         } else {
             showPanel()
@@ -393,14 +440,24 @@ class ChessOverlayService : Service() {
         controls.addView(control("+") { resizeBoard(24) }, LinearLayout.LayoutParams(dp(46), dp(38)))
         root.addView(controls)
 
-        val move = TextView(this).apply {
-            text = if (projection != null) "ЗАХВАТ ЭКРАНА АКТИВЕН\nЭкспериментальное распознавание подключено" else "ОЖИДАНИЕ ЗАХВАТА ЭКРАНА"
-            textSize = 11f
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(10), 0, dp(2))
+        val bestMove = TextView(this).apply {
+            text = "STOCKFISH · ОЖИДАНИЕ ПОЗИЦИИ"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(184, 243, 107))
+            setPadding(0, dp(10), 0, dp(4))
         }
-        root.addView(move)
-        statusView = move
+        root.addView(bestMove)
+        moveView = bestMove
+
+        val status = TextView(this).apply {
+            text = if (projection != null) "ЗАХВАТ ЭКРАНА АКТИВЕН\nРаспознавание Chess.com" else "ОЖИДАНИЕ ЗАХВАТА ЭКРАНА"
+            textSize = 10f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        root.addView(status)
+        statusView = status
 
         panelParams = overlayParams(dp(boardSize + 24), WindowManager.LayoutParams.WRAP_CONTENT)
         panelParams.x = dp(8)
@@ -504,6 +561,7 @@ class ChessOverlayService : Service() {
         panel = null
         bubble = null
         recognitionExecutor.shutdownNow()
+        stockfish.close()
         super.onDestroy()
     }
 
