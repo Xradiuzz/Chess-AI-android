@@ -1,6 +1,7 @@
 package com.letitchessify.offline
 
 import android.app.Activity
+import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -8,18 +9,21 @@ import android.content.IntentFilter
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.util.Base64
-import com.getcapacitor.ActivityResult
+import androidx.activity.result.ActivityResult
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.ActivityCallback
+import com.getcapacitor.annotation.PermissionCallback
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.PermissionState
 import com.getcapacitor.annotation.CapacitorPlugin
 import androidx.core.content.ContextCompat
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-@CapacitorPlugin(name = "ChessScreenCapture")
+@CapacitorPlugin(name = "ChessScreenCapture", permissions = [Permission(alias = "notifications", strings = [Manifest.permission.POST_NOTIFICATIONS])])
 class ChessScreenCapturePlugin : Plugin() {
     private var receiver: BroadcastReceiver? = null
     private var activeCall: PluginCall? = null
@@ -31,6 +35,23 @@ class ChessScreenCapturePlugin : Plugin() {
             call.reject("Захват уже выполняется.")
             return
         }
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
+            requestPermissionForAlias("notifications", call, "handleNotificationPermission")
+            return
+        }
+        launchScreenPermission(call)
+    }
+
+    @PermissionCallback
+    private fun handleNotificationPermission(call: PluginCall) {
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED) {
+            call.reject("Разреши уведомления Chess AI, чтобы нажимать кнопку снимка поверх шахматного приложения.")
+            return
+        }
+        launchScreenPermission(call)
+    }
+
+    private fun launchScreenPermission(call: PluginCall) {
         val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         startActivityForResult(call, manager.createScreenCaptureIntent(), "handlePermissionResult")
     }
