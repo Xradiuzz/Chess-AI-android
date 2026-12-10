@@ -220,6 +220,7 @@ jobs:
           grep -q 'МИНИ-ДОСКА' ../integration/ChessLiveCoachService.kt
 
 
+      # Mini-board overlay source is patched into the upstream Android module above.
       - name: Repair upstream npm lockfile and install dependencies
         working-directory: upstream
         run: |
