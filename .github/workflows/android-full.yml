@@ -208,7 +208,12 @@ jobs:
           upload.write_text(source)
           PY
 
-      # Live Coach integration temporarily disabled while isolating startup black-screen regression.
+      - name: Integrate Live Coach overlay and continuous Stockfish analysis
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          python3 ../integration/patch_live_coach.py
+
       - name: Repair upstream npm lockfile and install dependencies
         working-directory: upstream
         run: |
