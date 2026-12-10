@@ -11,14 +11,11 @@ permissions:
 
 concurrency:
   group: stable-native-apk-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,12 +26,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK packages
-        run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"; fi
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -44,8 +39,9 @@ jobs:
       - name: Verify native-only project
         run: |
           test -f app/src/main/java/com/xradiuzz/chessai/MainActivity.kt
+          test -f app/src/main/java/com/xradiuzz/chessai/ChessOverlayService.kt
           test -f app/src/main/AndroidManifest.xml
-          ! grep -R 'com.capacitorjs\|android.webkit.WebView' app/src/main/java
+          ! grep -R 'com.capacitorjs\\|android.webkit.WebView' app/src/main/java
 
       - name: Build debug APK
         run: gradle --no-daemon clean assembleDebug
