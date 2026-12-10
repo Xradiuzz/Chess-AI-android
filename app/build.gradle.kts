@@ -22,9 +22,9 @@ android {
         if (!stableKeystorePath.isNullOrBlank()) {
             create("stable") {
                 storeFile = file(stableKeystorePath)
-                storePassword = stableKeystorePassword
-                keyAlias = stableKeyAlias
-                keyPassword = stableKeyPassword
+                storePassword = stableKeystorePassword ?: error("CHESS_KEYSTORE_PASSWORD is missing")
+                keyAlias = stableKeyAlias ?: error("CHESS_KEY_ALIAS is missing")
+                keyPassword = stableKeyPassword ?: error("CHESS_KEY_PASSWORD is missing")
             }
         }
     }
