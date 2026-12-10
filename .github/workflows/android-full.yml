@@ -205,9 +205,11 @@ jobs:
           upload.write_text(source)
           PY
 
-      - name: Install frontend dependencies
+      - name: Repair upstream npm lockfile and install dependencies
         working-directory: upstream
-        run: npm ci
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --no-audit --no-fund
 
       - name: Fetch official Stockfish ARM64 binary
         working-directory: upstream
