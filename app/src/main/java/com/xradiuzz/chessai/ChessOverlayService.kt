@@ -53,7 +53,6 @@ class ChessOverlayService : Service() {
     private var boardView: ChessBoardPreviewView? = null
     private var boardPlaceholder: View? = null
     private var boardWindowParams: WindowManager.LayoutParams? = null
-    private var opacityLabel: TextView? = null
     private val preferences by lazy { getSharedPreferences("chess_overlay", MODE_PRIVATE) }
     private var statusView: TextView? = null
     private var moveView: TextView? = null
@@ -521,7 +520,7 @@ class ChessOverlayService : Service() {
     private fun overlayParams(width: Int, height: Int) = WindowManager.LayoutParams(
         width, height,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT
     ).apply { gravity = Gravity.TOP or Gravity.START; x = dp(18); y = dp(220) }
 
@@ -548,7 +547,6 @@ class ChessOverlayService : Service() {
             panel = null
             boardView = null
             boardPlaceholder = null
-            opacityLabel = null
             statusView = null
             moveView = null
             expanded = false
@@ -614,14 +612,14 @@ class ChessOverlayService : Service() {
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, 0)
         }
-        controls.addView(control("−") { resizeBoard(-24) }, LinearLayout.LayoutParams(dp(46), dp(38)))
+        controls.addView(control("−") { resizeBoard(-24) }, LinearLayout.LayoutParams(dp(42), dp(38)))
         val sizeLabel = TextView(this).apply {
             text = "РАЗМЕР"
             textSize = 10f
             gravity = Gravity.CENTER
             setTextColor(Color.LTGRAY)
         }
-        controls.addView(sizeLabel, LinearLayout.LayoutParams(dp(90), dp(38)))
+        controls.addView(sizeLabel, LinearLayout.LayoutParams(dp(84), dp(38)))
         controls.addView(control("+") { resizeBoard(24) }, LinearLayout.LayoutParams(dp(46), dp(38)))
         root.addView(controls)
 
@@ -635,7 +633,6 @@ class ChessOverlayService : Service() {
             textSize = 10f
             setTextColor(Color.LTGRAY)
         }
-        opacityLabel = opacityText
         val opacitySeek = SeekBar(this).apply {
             max = 65
             progress = transparency - 20
