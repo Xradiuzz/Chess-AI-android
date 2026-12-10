@@ -17,7 +17,7 @@ import kotlin.math.sqrt
  * Unknown/ambiguous squares reject the whole frame; no guessed FEN is emitted.
  */
 class LiveBoardRecognizer(context: Context) {
-    data class Result(val placement: String, val confidence: Float, val boardRect: String)
+    data class Result(val placement: String, val confidence: Float, val boardRect: String, val left: Int, val top: Int, val side: Int, val flipped: Boolean)
 
     private val templates: Array<BooleanArray> by lazy {
         val packed = Base64.decode(TEMPLATE_DATA, Base64.DEFAULT)
@@ -55,7 +55,8 @@ class LiveBoardRecognizer(context: Context) {
         val topBlack = rows.take(2).sumOf { row -> row.count { it.isLowerCase() && it != '.' } }
         val bottomWhite = rows.takeLast(2).sumOf { row -> row.count { it.isUpperCase() && it != '.' } }
         val bottomBlack = rows.takeLast(2).sumOf { row -> row.count { it.isLowerCase() && it != '.' } }
-        if (topWhite > topBlack && bottomBlack > bottomWhite) {
+        val flipped = topWhite > topBlack && bottomBlack > bottomWhite
+        if (flipped) {
             for (r in 0 until 4) {
                 val tmp = rows[r]
                 rows[r] = rows[7 - r].reversedArray()
@@ -75,7 +76,7 @@ class LiveBoardRecognizer(context: Context) {
             if (empty > 0) out.append(empty)
             out.toString()
         }
-        return Result(placement, confidence / 64f, "x=$left y=$top size=$side")
+        return Result(placement, confidence / 64f, "x=$left y=$top size=$side", left, top, side, flipped)
     }
 
     private fun locateBoard(bitmap: Bitmap): IntArray? {
