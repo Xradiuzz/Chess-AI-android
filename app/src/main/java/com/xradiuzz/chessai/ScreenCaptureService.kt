@@ -124,10 +124,11 @@ class ScreenCaptureService : Service() {
     private fun cleanup() {
         try { virtualDisplay?.release() } catch (_: Exception) { }
         try { reader?.close() } catch (_: Exception) { }
-        try { projection?.stop() } catch (_: Exception) { }
+        val activeProjection = projection
+        projection = null
+        try { activeProjection?.stop() } catch (_: Exception) { }
         virtualDisplay = null
         reader = null
-        projection = null
         worker?.quitSafely()
         worker = null
         stopForeground(STOP_FOREGROUND_REMOVE)
