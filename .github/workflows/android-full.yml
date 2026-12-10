@@ -71,6 +71,7 @@ jobs:
                   "registerPlugin(ChessOfflinePlugin.class);",
                   "registerPlugin(ChessOfflinePlugin.class);\n        registerPlugin(ChessScreenCapturePlugin.class);"
               )
+          assert "registerPlugin(ChessScreenCapturePlugin.class);" in source, "Screen capture plugin was not registered"
           main.write_text(source)
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")
@@ -91,6 +92,9 @@ jobs:
                   '    <receiver android:name=".ScreenCaptureActionReceiver" android:exported="false" />\n'
                   "</application>"
               )
+          assert 'android:name=".ScreenCaptureService"' in source, "Capture service missing from manifest"
+          assert 'android:name=".ScreenCaptureActionReceiver"' in source, "Capture action receiver missing from manifest"
+          assert "POST_NOTIFICATIONS" in source, "Notification permission missing from manifest"
           manifest.write_text(source)
 
           bridge = Path("src/api/chessNative.ts")
@@ -106,6 +110,7 @@ jobs:
             return ChessScreenCapture.captureScreen();
           }
           '''
+          assert "ChessScreenCapture" in source, "Screen capture JS bridge missing"
           bridge.write_text(source)
 
           app = Path("src/App.jsx")
@@ -140,6 +145,8 @@ jobs:
               "              onUpload={handleUpload}",
               "              onUpload={handleUpload}\n              onScreenCapture={handleScreenCapture}"
           )
+          assert "const handleScreenCapture" in source, "Screen capture handler missing from App.jsx"
+          assert "onScreenCapture={handleScreenCapture}" in source, "Screen capture callback not passed to UploadStep"
           app.write_text(source)
 
           upload = Path("src/components/UploadStep.jsx")
@@ -193,6 +200,8 @@ jobs:
                   "Works with Lichess, Chess.com, and any standard board screenshot.",
                   "Works with Lichess, Chess.com, and any standard board screenshot. Use Capture current screen to grab another app."
               )
+          assert "const handleScreenCapture = useCallback" in source, "UploadStep capture handler missing"
+          assert "Capture current screen" in source, "Capture button missing from UploadStep"
           upload.write_text(source)
           PY
 
