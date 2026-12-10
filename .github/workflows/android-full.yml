@@ -43,10 +43,130 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          SDKMANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools" -name sdkmanager -type f | head -n 1)"; fi
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
+          test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
+
+
+      - name: Integrate Android screen capture into offline vision app
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          PACKAGE_DIR="android/app/src/main/java/com/letitchessify/offline"
+          mkdir -p "$PACKAGE_DIR"
+          cp ../integration/ScreenCaptureService.kt "$PACKAGE_DIR/ScreenCaptureService.kt"
+          cp ../integration/ChessScreenCapturePlugin.kt "$PACKAGE_DIR/ChessScreenCapturePlugin.kt"
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          main = Path("android/app/src/main/java/com/letitchessify/offline/MainActivity.java")
+          source = main.read_text()
+          if "registerPlugin(ChessScreenCapturePlugin.class);" not in source:
+              source = source.replace(
+                  "registerPlugin(ChessOfflinePlugin.class);",
+                  "registerPlugin(ChessOfflinePlugin.class);\\n        registerPlugin(ChessScreenCapturePlugin.class);"
+              )
+          main.write_text(source)
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          if "FOREGROUND_SERVICE_MEDIA_PROJECTION" not in source:
+              source = source.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\\n'
+                  '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />\\n'
+                  '<application',
+                  1
+              )
+          if 'android:name=".ScreenCaptureService"' not in source:
+              source = source.replace(
+                  "</application>",
+                  '    <service android:name=".ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />\\n'
+                  '    <receiver android:name=".ScreenCaptureActionReceiver" android:exported="false" />\\n'
+                  "</application>"
+              )
+          manifest.write_text(source)
+
+          bridge = Path("src/api/chessNative.ts")
+          source = bridge.read_text()
+          if "interface ChessScreenCapturePlugin" not in source:
+              source += '''
+          
+          interface ChessScreenCapturePlugin {
+            captureScreen(): Promise<{ success: boolean; imageBase64: string; message: string }>;
+          }
+          const ChessScreenCapture = registerPlugin<ChessScreenCapturePlugin>('ChessScreenCapture');
+          export async function captureScreen() {
+            return ChessScreenCapture.captureScreen();
+          }
+          '''
+          bridge.write_text(source)
+
+          app = Path("src/App.jsx")
+          source = app.read_text()
+          source = source.replace(
+              "import { detectCorners, classify } from './api/chessNative'",
+              "import { detectCorners, classify, captureScreen } from './api/chessNative'"
+          )
+          if "const handleScreenCapture" not in source:
+              marker = "  return (\\n    <div className=\"flex flex-col h-screen"
+              handler = '''
+            const handleScreenCapture = useCallback(async () => {
+              clearError()
+              try {
+                const result = await captureScreen()
+                const binary = atob(result.imageBase64)
+                const bytes = new Uint8Array(binary.length)
+                for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+                const file = new File([bytes], 'screen-capture.jpg', { type: 'image/jpeg' })
+                await handleUpload(file, false)
+              } catch (e) {
+                setLoading(false)
+                setError(e?.message || 'Не удалось получить снимок экрана.')
+              }
+            }, [handleUpload])
+          
+          '''
+              source = source.replace(marker, handler + marker)
+          source = source.replace(
+              "              onUpload={handleUpload}",
+              "              onUpload={handleUpload}\\n              onScreenCapture={handleScreenCapture}"
+          )
+          app.write_text(source)
+
+          upload = Path("src/components/UploadStep.jsx")
+          source = upload.read_text()
+          source = source.replace(
+              "export default function UploadStep({ onUpload, onStartFromScratch, onImportPgn, onImportFen, loading })",
+              "export default function UploadStep({ onUpload, onScreenCapture, onStartFromScratch, onImportPgn, onImportFen, loading })"
+          )
+          if "Capture current screen" not in source:
+              marker = "        {/* Mode hint */}"
+              button = '''
+                {Capacitor.isNativePlatform() && !isPhysical && onScreenCapture && (
+                  <button
+                    type="button"
+                    onClick={onScreenCapture}
+                    disabled={loading}
+                    className="flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium disabled:opacity-50"
+                    style={{ background: 'var(--felt)', color: 'var(--ivory)', border: '1px solid var(--felt-bright)' }}
+                  >
+                    <MonitorSmartphone size={16} />
+                    Capture current screen
+                  </button>
+                )}
+          
+          '''
+              source = source.replace(marker, button + marker)
+              source = source.replace(
+                  "Works with Lichess, Chess.com, and any standard board screenshot.",
+                  "Works with Lichess, Chess.com, and any standard board screenshot. Use Capture current screen to grab another app."
+              )
+          upload.write_text(source)
+          PY
 
       - name: Install frontend dependencies
         working-directory: upstream
