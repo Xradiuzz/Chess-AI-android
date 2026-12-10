@@ -44,7 +44,6 @@ class ChessPositionTracker(
             val nextLayer = LinkedHashMap<String, Board>()
             val matches = LinkedHashMap<String, Board>()
             val remainingPlies = maxPliesToRecover - depth - 1
-            var limitReached = false
 
             for (position in frontier) {
                 for (move: Move in position.legalMoves()) {
@@ -64,14 +63,9 @@ class ChessPositionTracker(
                     if (remainingPlies > 0 &&
                         squareDifferenceCount(candidatePlacement, placement) <= remainingPlies * 4
                     ) {
-                        nextLayer[fen] = candidate
-                        if (nextLayer.size >= maxNodesPerLayer) {
-                            limitReached = true
-                            break
-                        }
+                        if (nextLayer.size < maxNodesPerLayer) nextLayer[fen] = candidate
                     }
                 }
-                if (limitReached) break
             }
 
             if (matches.isNotEmpty()) {
