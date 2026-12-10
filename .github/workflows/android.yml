@@ -35,6 +35,23 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare persistent APK signing
+        env:
+          CHESS_KEYSTORE_BASE64: ${{ secrets.CHESS_KEYSTORE_BASE64 }}
+          CHESS_KEYSTORE_PASSWORD: ${{ secrets.CHESS_KEYSTORE_PASSWORD }}
+          CHESS_KEY_ALIAS: ${{ secrets.CHESS_KEY_ALIAS }}
+          CHESS_KEY_PASSWORD: ${{ secrets.CHESS_KEY_PASSWORD }}
+        run: |
+          if [ -n "${CHESS_KEYSTORE_BASE64:-}" ]; then
+            echo "$CHESS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/chess-ai-signing.jks"
+            echo "CHESS_KEYSTORE_PATH=$RUNNER_TEMP/chess-ai-signing.jks" >> "$GITHUB_ENV"
+            echo "CHESS_KEYSTORE_PASSWORD=$CHESS_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "CHESS_KEY_ALIAS=$CHESS_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "CHESS_KEY_PASSWORD=$CHESS_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Persistent signing key configured."
+          else
+            echo "::warning::Persistent signing secrets are not configured; this APK uses the temporary runner debug key and cannot be guaranteed to update an earlier APK."
+          fi
       - name: Build debug APK
         run: |
           for attempt in 1 2 3; do
