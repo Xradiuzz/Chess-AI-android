@@ -287,7 +287,7 @@ class LiveBoardRecognizer(context: Context) {
     }
 
     companion object {
-        private const val TEMPLATE_DATA = "eNrtWIsOgyAMbP//p5clblagD6DqhtdkEnJVGXJ9HNFTjJnfv+"
+        private const val TEMPLATE_DATA = "eNrtWIsOgyAMbP//p5clblagD6DqhtdkEnJVGXJ9HNFTjJnfv+3Sgl18t3z84KH8gePYj5uPvwA31+dsj7N/zLbDLA5bg/+2g/nhHTxIDzLobTl8YM1Bnl2PH+Sc/xpntglSgm1cbkLrBWQvkDoiqBtCBnDYD3CY78OdozGZH0OH+zsM3j+Bu/VFYH/E0L9/FK4OKifmoINw1WN/axFsTmGXBYhQ/a/k1w1vZifaToeYVPcKnAqHL7b7dODivbuvnh3Jy8/deEZ9rUyi/ZEfv8xDMN2foTj4b/5n1AfnPd+l3zH/VfwlLgrkIf7LLmMoPhDpDXp5zeen+ZES6h/Qf+3+YVIByFIQ7sIn15fR3yQ196fos7AF9D/o/9D/of8/l//nZX/o/9D/YbfW79D/of9D/4f+59b/Sn6F/g/9H/r/ovzPqA+g/0P/B/2X7R+g/0P/fxjDX6FgCa8="
         private val SAMPLE_OFFSETS = floatArrayOf(0.20f, 0.80f)
         private const val PIECE_CODES = "rnbqkpRNBQKP"
     }
