@@ -67,6 +67,8 @@ class ChessOverlayService : Service() {
     private val stockfishDelegate = lazy { StockfishEngine(this) }
     private val stockfish by stockfishDelegate
     private var lastAnalyzedFen: String? = null
+    private var latestPlacement: String? = null
+    private var latestBestMove: String? = null
     private var pendingPlacement: String? = null
     private var pendingPlacementFrames = 0
 
@@ -211,6 +213,8 @@ class ChessOverlayService : Service() {
                                             pendingPlacementFrames = 1
                                         }
                                         if (pendingPlacementFrames >= 2) {
+                                            latestPlacement = result.placement
+                                            latestBestMove = null
                                             boardView?.post { boardView?.setPlacement(result.placement); boardView?.setBestMove(null) }
                                             val fen = positionTracker.update(result.placement)
                                             if (fen == null) {
@@ -225,6 +229,7 @@ class ChessOverlayService : Service() {
                                                 }
                                                 try {
                                                     val bestMove = stockfish.bestMove(fen)
+                                                    latestBestMove = bestMove
                                                     moveView?.post {
                                                         boardView?.setBestMove(bestMove)
                                                         moveView?.text = "ЛУЧШИЙ ХОД · ${describeMove(result.placement, bestMove)}\nUCI: $bestMove"
@@ -436,7 +441,8 @@ class ChessOverlayService : Service() {
         root.addView(header)
 
         val board = ChessBoardPreviewView(this).apply {
-            setPlacement("8/8/8/8/8/8/8/8")
+            setPlacement(latestPlacement ?: "8/8/8/8/8/8/8/8")
+            setBestMove(latestBestMove)
         }
         boardParams = LinearLayout.LayoutParams(dp(boardSize), dp(boardSize)).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -462,7 +468,9 @@ class ChessOverlayService : Service() {
         root.addView(controls)
 
         val bestMove = TextView(this).apply {
-            text = "STOCKFISH · ОЖИДАНИЕ ПОЗИЦИИ"
+            text = if (latestPlacement != null && latestBestMove != null) {
+                "ЛУЧШИЙ ХОД · ${describeMove(latestPlacement!!, latestBestMove!!)}\nUCI: $latestBestMove"
+            } else "STOCKFISH · ОЖИДАНИЕ ПОЗИЦИИ"
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(184, 243, 107))
