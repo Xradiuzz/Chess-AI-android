@@ -74,7 +74,7 @@ class ChessOverlayService : Service() {
         panelParams = params
         panel = root
         wm.addView(root, params)
-        header.setOnTouchListener(DragTouch(params) { wm.updateViewLayout(root, params) })
+        header.setOnTouchListener(DragTouch(params, { wm.updateViewLayout(root, params) }))
     }
 
     private fun action(label: String, click: () -> Unit) = TextView(this).apply {
