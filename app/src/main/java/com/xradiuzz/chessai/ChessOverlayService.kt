@@ -243,12 +243,19 @@ class ChessOverlayService : Service() {
 
                                             if (pendingPlacementFrames >= 2) {
                                                 val placement = result.placement
-                                                if (latestPlacement != placement) {
+                                                val placementChanged = latestPlacement != placement
+                                                if (placementChanged) {
                                                     latestPlacement = placement
                                                     boardView?.post { boardView?.setPlacement(placement) }
                                                 }
                                                 val fen = positionTracker.update(placement)
                                                 if (fen == null) {
+                                                    if (placementChanged) {
+                                                        // Invalidate any search for the previous board. It may
+                                                        // finish later, but must never paint a stale move.
+                                                        lastAnalyzedFen = null
+                                                        pendingEngineRequest.set(null)
+                                                    }
                                                     if (latestBestMovePlacement != placement) {
                                                         latestBestMove = null
                                                         latestBestMovePlacement = null
