@@ -105,7 +105,7 @@ private fun ChessAiHome(onLaunchCoach: () -> Unit) {
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text("Ожидание позиции", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                Text("Сначала подключим захват и распознавание", color = Muted, fontSize = 12.sp)
+                                Text("Подсказки появятся после синхронизации начальной позиции", color = Muted, fontSize = 12.sp)
                             }
                         }
                     }
@@ -121,7 +121,7 @@ private fun ChessAiHome(onLaunchCoach: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Text("ЗАПУСТИТЬ ПЛАВАЮЩИЙ COACH", fontWeight = FontWeight.Bold)
                 }
-                Text("Chess.com · захват экрана · подготовка распознавания", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Text("Chess.com · распознавание · Stockfish 19 ARM64", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
     }
