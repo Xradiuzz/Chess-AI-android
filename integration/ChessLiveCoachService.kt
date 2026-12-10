@@ -532,7 +532,7 @@ class ChessLiveCoachService : Service() {
             header.text = if (expanded) "♟   CHESS AI LIVE     ▾" else "♟"
             header.textSize = if (expanded) 14f else 25f
             header.background = rounded(0xFF202A35.toInt(), if (expanded) 12f else 28f)
-            header.layoutParams = LinearLayout.LinearLayout.LayoutParams(if (expanded) dp(300) else dp(56), dp(56))
+            header.layoutParams = LinearLayout.LayoutParams(if (expanded) dp(300) else dp(56), dp(56))
             val params = layoutParams as? WindowManager.LayoutParams
             if (params != null) {
                 params.width = if (expanded) dp(300) else dp(56)
