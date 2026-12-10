@@ -151,7 +151,7 @@ class ChessOverlayService : Service() {
                 handler
             )
             statusView?.post {
-                statusView?.text = "ЗАХВАТ ЭКРАНА АКТИВЕН\\nОжидание кадров Chess.com…"
+                statusView?.text = "ЗАХВАТ ЭКРАНА АКТИВЕН\nОжидание кадров Chess.com…"
             }
         } catch (error: Exception) {
             statusView?.post {
@@ -177,7 +177,7 @@ class ChessOverlayService : Service() {
                     if (framesReceived == 1 || framesReceived % 60 == 0) {
                         statusView?.post {
                             statusView?.text =
-                                "ЗАХВАТ АКТИВЕН · КАДРЫ: $framesReceived\\n${captureWidth}×${captureHeight} · Распознавание ещё не подключено"
+                                "ЗАХВАТ АКТИВЕН · КАДРЫ: $framesReceived\n${captureWidth}×${captureHeight} · Распознавание ещё не подключено"
                         }
                     }
                     // Frames are deliberately not interpreted as chess positions until
@@ -209,7 +209,7 @@ class ChessOverlayService : Service() {
             captureHeight = height
             oldReader?.close()
             statusView?.post {
-                statusView?.text = "РАЗМЕР ЗАХВАТА ОБНОВЛЁН\\n${width}×${height}"
+                statusView?.text = "РАЗМЕР ЗАХВАТА ОБНОВЛЁН\n${width}×${height}"
             }
         } catch (_: Exception) {
             newReader.close()
