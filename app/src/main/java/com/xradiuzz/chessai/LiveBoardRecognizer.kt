@@ -251,7 +251,7 @@ class LiveBoardRecognizer(context: Context) {
         val backgroundLum = br * 0.299f + bg * 0.587f + bb * 0.114f
         val delta = totalLum / count - backgroundLum
         val pieceType = PIECE_CODES[bestIndex].lowercaseChar()
-        val piece = if (delta > -18f) pieceType.uppercaseChar() else pieceType
+        val piece = if (delta > -40f) pieceType.uppercaseChar() else pieceType
         return piece to bestShapeScore
     }
 
