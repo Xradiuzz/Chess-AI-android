@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
@@ -61,15 +62,18 @@ class ChessOverlayService : Service() {
     private var captureHeight = 0
     private var captureDensityDpi = 0
     private val recognitionExecutor = Executors.newSingleThreadExecutor()
+    private val engineExecutor = Executors.newSingleThreadExecutor()
+    private var captureWakeLock: PowerManager.WakeLock? = null
+    private var lastRecognitionAtMs = 0L
     private val recognitionBusy = AtomicBoolean(false)
     private val liveRecognizer by lazy { LiveBoardRecognizer(this) }
     private val positionTracker = ChessPositionTracker()
     private val stockfishDelegate = lazy { StockfishEngine(this) }
     private val stockfish by stockfishDelegate
-    private var lastAnalyzedFen: String? = null
-    private var latestPlacement: String? = null
-    private var latestBestMove: String? = null
-    private var latestBestMovePlacement: String? = null
+    @Volatile private var lastAnalyzedFen: String? = null
+    @Volatile private var latestPlacement: String? = null
+    @Volatile private var latestBestMove: String? = null
+    @Volatile private var latestBestMovePlacement: String? = null
     private var pendingPlacement: String? = null
     private var pendingPlacementFrames = 0
 
@@ -131,6 +135,7 @@ class ChessOverlayService : Service() {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val mediaProjection = manager.getMediaProjection(resultCode, data)
             projection = mediaProjection
+            acquireCaptureWakeLock()
 
             // Use the physical display bounds, not the service/window's app metrics.
             val displayMetrics = DisplayMetrics()
@@ -196,17 +201,23 @@ class ChessOverlayService : Service() {
                             statusView?.text = "ЗАХВАТ АКТИВЕН · КАДРЫ: $framesReceived\n${captureWidth}×${captureHeight} · Поиск доски…"
                         }
                     }
-                    if (framesReceived % 12 == 1 && recognitionBusy.compareAndSet(false, true)) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    // Run recognition at a steady cadence instead of relying on the
+                    // capture frame rate; skip only while a recognition pass is active.
+                    if (now - lastRecognitionAtMs >= 220L &&
+                        recognitionBusy.compareAndSet(false, true)
+                    ) {
+                        lastRecognitionAtMs = now
                         val frame = imageToBitmap(image)
                         if (frame != null) {
                             recognitionExecutor.execute {
                                 try {
                                     val result = liveRecognizer.recognize(frame)
                                     if (result == null) {
-                                        pendingPlacement = null
-                                        pendingPlacementFrames = 0
+                                        // A single blurry/animated frame must not erase the
+                                        // last stable placement or the move-confirmation streak.
                                         statusView?.post {
-                                            statusView?.text = "ДОСКА НЕ РАСПОЗНАНА\nПроверьте стандартную зелёно-кремовую тему и видимость всей доски."
+                                            statusView?.text = "КАЧЕСТВО КАДРА НИЗКОЕ · ПОВТОРЯЮ ПОИСК\nПоследняя подтверждённая позиция сохранена."
                                         }
                                     } else {
                                         if (pendingPlacement == result.placement) pendingPlacementFrames++ else {
@@ -249,29 +260,31 @@ class ChessOverlayService : Service() {
                                                 statusView?.post {
                                                     statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
                                                 }
-                                                try {
-                                                    val bestMove = stockfish.bestMove(fen)
-                                                    // Ignore an obsolete result if a newer position has
-                                                    // already superseded this analysis.
-                                                    if (lastAnalyzedFen == fen) {
-                                                        latestBestMove = bestMove
-                                                        latestBestMovePlacement = result.placement
-                                                        val moveDescription = describeMove(result.placement, bestMove)
-                                                        moveView?.post {
-                                                            if (lastAnalyzedFen == fen && latestBestMove == bestMove) {
-                                                                boardView?.setBestMove(bestMove)
-                                                                moveView?.text = "ЛУЧШИЙ ХОД · $moveDescription\nUCI: $bestMove"
+                                                // Engine work must never occupy the frame-recognition
+                                                // executor. Otherwise opponent moves during analysis
+                                                // are missed and the board tracker falls behind.
+                                                engineExecutor.execute {
+                                                    try {
+                                                        val bestMove = stockfish.bestMove(fen)
+                                                        if (lastAnalyzedFen == fen) {
+                                                            latestBestMove = bestMove
+                                                            latestBestMovePlacement = result.placement
+                                                            val moveDescription = describeMove(result.placement, bestMove)
+                                                            moveView?.post {
+                                                                if (lastAnalyzedFen == fen && latestBestMove == bestMove) {
+                                                                    boardView?.setBestMove(bestMove)
+                                                                    moveView?.text = "ЛУЧШИЙ ХОД · $moveDescription\nUCI: $bestMove"
+                                                                }
                                                             }
                                                         }
-                                                    }
-                                                } catch (engineError: Exception) {
-                                                    if (lastAnalyzedFen == fen) {
-                                                        // Permit retry on the next stable observation.
-                                                        lastAnalyzedFen = null
-                                                        statusView?.post {
-                                                            statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА, НО ДВИЖОК НЕ ОТВЕТИЛ\n${engineError.message ?: engineError.javaClass.simpleName}"
+                                                    } catch (engineError: Exception) {
+                                                        if (lastAnalyzedFen == fen) {
+                                                            lastAnalyzedFen = null
+                                                            statusView?.post {
+                                                                statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА, НО ДВИЖОК НЕ ОТВЕТИЛ\n${engineError.message ?: engineError.javaClass.simpleName}"
+                                                            }
+                                                            moveView?.post { moveView?.text = "STOCKFISH · ОШИБКА АНАЛИЗА" }
                                                         }
-                                                        moveView?.post { moveView?.text = "STOCKFISH · ОШИБКА АНАЛИЗА" }
                                                     }
                                                 }
                                             }
@@ -359,7 +372,27 @@ class ChessOverlayService : Service() {
         }
     }
 
+    private fun acquireCaptureWakeLock() {
+        if (captureWakeLock?.isHeld == true) return
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        captureWakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "ChessAI:LiveScreenRecognition"
+        ).apply {
+            setReferenceCounted(false)
+            acquire(6 * 60 * 60 * 1000L)
+        }
+    }
+
+    private fun releaseCaptureWakeLock() {
+        captureWakeLock?.let { lock ->
+            if (lock.isHeld) runCatching { lock.release() }
+        }
+        captureWakeLock = null
+    }
+
     private fun stopCapture() {
+        releaseCaptureWakeLock()
         val oldProjection = projection
         projection = null
         virtualDisplay?.release()
@@ -372,6 +405,9 @@ class ChessOverlayService : Service() {
         captureWidth = 0
         captureHeight = 0
         captureDensityDpi = 0
+        pendingPlacement = null
+        pendingPlacementFrames = 0
+        lastRecognitionAtMs = 0L
     }
 
     private fun describeMove(placement: String, uci: String): String {
