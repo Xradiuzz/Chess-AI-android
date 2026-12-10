@@ -12,6 +12,8 @@ import android.media.projection.MediaProjectionManager
 import android.os.*
 import android.provider.Settings
 import android.view.*
+import android.widget.LinearLayout
+import android.widget.TextView
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
 
@@ -443,7 +445,7 @@ class ChessLiveCoachService : Service() {
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER_VERTICAL
             }
-            panel.addView(panelTitle, LayoutParams(MATCH_PARENT, dp(24)))
+            panel.addView(panelTitle, LayoutParams(LayoutParams.MATCH_PARENT, dp(24)))
 
             turnInfo.apply {
                 text = "Ожидаю распознавание доски…"
@@ -451,7 +453,7 @@ class ChessLiveCoachService : Service() {
                 setTextColor(0xFFB8C5D3.toInt())
                 gravity = Gravity.CENTER_VERTICAL
             }
-            panel.addView(turnInfo, LayoutParams(MATCH_PARENT, dp(22)))
+            panel.addView(turnInfo, LayoutParams(LayoutParams.MATCH_PARENT, dp(22)))
 
             val board = LinearLayout(context).apply { orientation = VERTICAL }
             for (row in 0 until 8) {
@@ -467,7 +469,7 @@ class ChessLiveCoachService : Service() {
                     lp.setMargins(dp(1), dp(1), dp(1), dp(1))
                     line.addView(cell, lp)
                 }
-                board.addView(line, LayoutParams(MATCH_PARENT, dp(36)))
+                board.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
             }
             panel.addView(board, LayoutParams(MATCH_PARENT, dp(288)))
 
@@ -478,8 +480,8 @@ class ChessLiveCoachService : Service() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(7), 0, 0)
             }
-            panel.addView(info, LayoutParams(MATCH_PARENT, dp(48)))
-            addView(panel, LayoutParams(dp(300), WRAP_CONTENT))
+            panel.addView(info, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+            addView(panel, LayoutParams(dp(300), LayoutParams.WRAP_CONTENT))
 
             var downRawX = 0f
             var downRawY = 0f
@@ -536,7 +538,7 @@ class ChessLiveCoachService : Service() {
             val params = layoutParams as? WindowManager.LayoutParams
             if (params != null) {
                 params.width = if (expanded) dp(300) else dp(56)
-                params.height = WRAP_CONTENT
+                params.height = LayoutParams.WRAP_CONTENT
                 try { windowManager.updateViewLayout(this, params) } catch (_: Exception) { }
             }
         }
