@@ -13,6 +13,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK r27c
+        run: |
+          sdkmanager --install "ndk;27.2.12479018"
+          echo "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Build Stockfish 19 for ARM64
+        run: |
+          git clone --depth 1 --branch sf_19 https://github.com/official-stockfish/Stockfish.git third_party/Stockfish
+          make -C third_party/Stockfish/src net
+          make -C third_party/Stockfish/src -j2 build ARCH=armv8 COMP=ndk
+          mkdir -p app/src/main/assets/engine
+          cp third_party/Stockfish/src/stockfish app/src/main/assets/engine/stockfish-arm64
+          cp third_party/Stockfish/Copying.txt app/src/main/assets/engine/STOCKFISH-GPL-3.0.txt
+          printf '%s\n' 'Stockfish 19 (tag sf_19), unmodified source:' 'https://github.com/official-stockfish/Stockfish/tree/sf_19' > app/src/main/assets/engine/STOCKFISH-SOURCE.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
