@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 
 /**
  * Chess.com default green/cream board reader.
- * Uses a calibrated 12-piece silhouette set from the supplied Chess.com screenshot.
+ * Uses 12 silhouette masks extracted from the supplied Chess.com default-theme screenshot.
  * Unknown/ambiguous squares reject the whole frame; no guessed FEN is emitted.
  */
 class LiveBoardRecognizer(context: Context) {
@@ -130,7 +130,9 @@ class LiveBoardRecognizer(context: Context) {
             side += sideStep
         }
         small.recycle()
-        val correction = (bestSide * 0.01f).toInt()
+        // The board-edge samples are intentionally inset; compensate for the small upward bias
+        // measured on the supplied Chess.com default-theme capture.
+        val correction = (bestSide * 0.017f).toInt()
         val left = (bestX / scale).toInt()
         val top = ((bestY + correction) / scale).toInt()
         val actualSide = (bestSide / scale).toInt()
@@ -287,7 +289,7 @@ class LiveBoardRecognizer(context: Context) {
     }
 
     companion object {
-        private const val TEMPLATE_DATA = "eNrtWIsOgyAMbP//p5clblagD6DqhtdkEnJVGXJ9HNFTjJnfv+3Sgl18t3z84KH8gePYj5uPvwA31+dsj7N/zLbDLA5bg/+2g/nhHTxIDzLobTl8YM1Bnl2PH+Sc/xpntglSgm1cbkLrBWQvkDoiqBtCBnDYD3CY78OdozGZH0OH+zsM3j+Bu/VFYH/E0L9/FK4OKifmoINw1WN/axFsTmGXBYhQ/a/k1w1vZifaToeYVPcKnAqHL7b7dODivbuvnh3Jy8/deEZ9rUyi/ZEfv8xDMN2foTj4b/5n1AfnPd+l3zH/VfwlLgrkIf7LLmMoPhDpDXp5zeen+ZES6h/Qf+3+YVIByFIQ7sIn15fR3yQ196fos7AF9D/o/9D/of8/l//nZX/o/9D/YbfW79D/of9D/4f+59b/Sn6F/g/9H/r/ovzPqA+g/0P/B/2X7R+g/0P/fxjDX6FgCa8="
+        private const val TEMPLATE_DATA = "eNrtmtuSgzAMQ63//+k+dWanUN9kG7M0j3uYLpBIjhUAiDZQxfF3fHIch5Of/HiCSzeXKD97kRru5qjluBeHvoAA/YLt/H2VGFK2lK5e8XXlHW5Sp57la06vKc+YvnvXB3SOi7l1f8711+yg3M8/wgB8EqYVTjuEZSCWv9gGI931EbX+hOU87q/B99Nb//EE+b//pAlA4Wv3b1CGTieGdX/6A7QW8MD6YXnCYEb7t5vr21n+yQ0A3AV4nifs25SXLU9YfP+w7p97/s4GI7B9Z3mPPjHDja6f5GSoIMd5SEcM8PYP+JccgQYow8XN2fmRhueP7i9L86ELea0+DX76ZvT397WG7Mr36fOBq/P9ZecDy84PVvb//g7R3IFVHPWR4SFZvqrzf6n0997t3/783+7/O6ao0qEzBdYhYJY7W1Rx6f8u+b9pIKn8P2QwUl2/5s8nl38/Qdbv4v0Hp/5b1H948v1f/r8q/+8t4IP5P+IGdHn+X6Jv6LxI3779/2Pz/+T3N/D4C3s+0O1Q7P+f8K+c/9w+/x/RP6a+/y3hrv4DSf7L/3vPB9j58c9f4v6i+VF7/zXkXy+RXhol"
         private val SAMPLE_OFFSETS = floatArrayOf(0.20f, 0.80f)
         private const val PIECE_CODES = "rnbqkpRNBQKP"
     }
