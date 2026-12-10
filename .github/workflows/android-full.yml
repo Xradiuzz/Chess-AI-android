@@ -157,7 +157,7 @@ jobs:
           )
           if "const handleScreenCapture = useCallback" not in source:
               marker = "  const handleCameraOrGallery = useCallback"
-              handler = \'\'\'
+              handler = """
             // Capture another app through MediaProjection, then send the image
             // through the same crop/confirmation flow as a camera or gallery image.
             const handleScreenCapture = useCallback(async (event) => {
@@ -171,7 +171,7 @@ jobs:
               }
             }, [onScreenCapture, loading, handleFile])
 
-          \'\'\'
+          """
               if marker not in source:
                   raise SystemExit("Could not find handleCameraOrGallery insertion point")
               source = source.replace(marker, handler + marker, 1)
@@ -252,7 +252,8 @@ jobs:
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/libstockfish.so"\n          unzip -l "$APK" | grep -q "assets/public/index.html"\n          unzip -l "$APK" | grep -Eq "assets/public/assets/.*\\.js"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libstockfish.so"
+          unzip -l "$APK" | grep -q "assets/public/index.html"\n          unzip -l "$APK" | grep -Eq "assets/public/assets/.*\\.js"
           echo "APK_SIZE=$(stat -c%s "$APK")" >> "$GITHUB_ENV"
 
       - name: Upload full offline APK
