@@ -1,7 +1,6 @@
 package com.xradiuzz.chessai
 
 import android.content.Context
-import android.system.Os
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
@@ -33,17 +32,17 @@ class StockfishEngine(private val context: Context) : AutoCloseable {
         if (process?.isAlive == true) return
         closeProcess()
 
-        val engineFile = File(context.noBackupFilesDir, "engine/stockfish-sf19-arm64")
-        if (!engineFile.exists() || engineFile.length() == 0L) {
-            engineFile.parentFile?.mkdirs()
-            context.assets.open("engine/stockfish-arm64").use { input ->
-                engineFile.outputStream().use { output -> input.copyTo(output) }
-            }
-            Os.chmod(engineFile.absolutePath, 0b101101101)
+        // Android extracts packaged jniLibs into nativeLibraryDir with executable
+        // permissions. Executing a copied asset from app data can be denied by SELinux.
+        val engineFile = File(context.applicationInfo.nativeLibraryDir, "libstockfish.so")
+        if (!engineFile.isFile || !engineFile.canExecute()) {
+            throw IllegalStateException(
+                "Stockfish binary is missing or not executable: ${engineFile.absolutePath}"
+            )
         }
 
         val started = ProcessBuilder(engineFile.absolutePath)
-            .directory(engineFile.parentFile)
+            .directory(context.filesDir)
             .redirectErrorStream(true)
             .start()
         process = started
