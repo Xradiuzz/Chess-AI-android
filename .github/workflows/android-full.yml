@@ -78,6 +78,7 @@ jobs:
                   "<application",
                   '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
                   '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />\n'
+                  '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
                   '<application',
                   1
               )
