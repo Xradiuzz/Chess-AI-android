@@ -3,6 +3,9 @@ on:
   push:
     branches: [clean-native]
   workflow_dispatch:
+concurrency:
+  group: chess-ai-clean-native
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
