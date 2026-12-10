@@ -6,12 +6,14 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -28,6 +30,8 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ChessOverlayService : Service() {
     companion object {
@@ -55,6 +59,9 @@ class ChessOverlayService : Service() {
     private var captureWidth = 0
     private var captureHeight = 0
     private var captureDensityDpi = 0
+    private val recognitionExecutor = Executors.newSingleThreadExecutor()
+    private val recognitionBusy = AtomicBoolean(false)
+    private val liveRecognizer by lazy { LiveBoardRecognizer(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -176,16 +183,73 @@ class ChessOverlayService : Service() {
                     framesReceived++
                     if (framesReceived == 1 || framesReceived % 60 == 0) {
                         statusView?.post {
-                            statusView?.text =
-                                "ЗАХВАТ АКТИВЕН · КАДРЫ: $framesReceived\n${captureWidth}×${captureHeight} · Распознавание ещё не подключено"
+                            statusView?.text = "ЗАХВАТ АКТИВЕН · КАДРЫ: $framesReceived\\n${captureWidth}×${captureHeight} · Поиск доски…"
                         }
                     }
-                    // Frames are deliberately not interpreted as chess positions until
-                    // board localization and piece classification have been validated.
+                    if (framesReceived % 12 == 1 && recognitionBusy.compareAndSet(false, true)) {
+                        val frame = imageToBitmap(image)
+                        if (frame != null) {
+                            recognitionExecutor.execute {
+                                try {
+                                    val result = liveRecognizer.recognize(frame)
+                                    statusView?.post {
+                                        if (result == null) {
+                                            statusView?.text = "ДОСКА НЕ РАСПОЗНАНА\\nПроверьте, что вся доска видна. Низкая уверенность — позиция не принята."
+                                        } else {
+                                            boardView?.text = placementToUnicode(result.placement)
+                                            statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА · ${(result.confidence * 100).toInt()}%\\n${result.boardRect} · Очередь хода пока не определена."
+                                        }
+                                    }
+                                } catch (error: Exception) {
+                                    statusView?.post {
+                                        statusView?.text = "ОШИБКА РАСПОЗНАВАНИЯ: ${error.javaClass.simpleName}\\n${error.message ?: "Нет деталей"}"
+                                    }
+                                } finally {
+                                    frame.recycle()
+                                    recognitionBusy.set(false)
+                                }
+                            }
+                        } else {
+                            recognitionBusy.set(false)
+                        }
+                    }
                 } finally {
                     image.close()
                 }
             }, handler)
+        }
+    }
+
+    private fun imageToBitmap(image: Image): Bitmap? {
+        return try {
+            val plane = image.planes.first()
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val paddedWidth = image.width + (rowStride - pixelStride * image.width) / pixelStride
+            val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+            val buffer = plane.buffer
+            buffer.rewind()
+            padded.copyPixelsFromBuffer(buffer)
+            val cropped = Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
+            padded.recycle()
+            cropped
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun placementToUnicode(placement: String): String {
+        val pieces = mapOf(
+            'P' to "♙", 'N' to "♘", 'B' to "♗", 'R' to "♖", 'Q' to "♕", 'K' to "♔",
+            'p' to "♟", 'n' to "♞", 'b' to "♝", 'r' to "♜", 'q' to "♛", 'k' to "♚"
+        )
+        return placement.split('/').joinToString("\\n") { rank ->
+            buildString {
+                rank.forEach { ch ->
+                    if (ch.isDigit()) repeat(ch.digitToInt()) { append("· ") }
+                    else append((pieces[ch] ?: "?") + " ")
+                }
+            }.trimEnd()
         }
     }
 
@@ -445,6 +509,7 @@ class ChessOverlayService : Service() {
         bubble?.let { runCatching { wm.removeView(it) } }
         panel = null
         bubble = null
+        recognitionExecutor.shutdownNow()
         super.onDestroy()
     }
 
