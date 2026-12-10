@@ -1,6 +1,9 @@
 package com.xradiuzz.chessai
 
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -78,16 +81,22 @@ private fun ChessAiHome() {
                 }
                 Spacer(Modifier.weight(1f))
                 Button(
-                    onClick = { },
+                    onClick = {
+                        if (!Settings.canDrawOverlays(this@MainActivity)) {
+                            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                        } else {
+                            startService(Intent(this@MainActivity, ChessOverlayService::class.java))
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF10170B))
                 ) {
                     Icon(Icons.Default.Bolt, null)
                     Spacer(Modifier.width(8.dp))
-                    Text("НАСТРОИТЬ LIVE COACH", fontWeight = FontWeight.Bold)
+                    Text("ЗАПУСТИТЬ ПЛАВАЮЩИЙ COACH", fontWeight = FontWeight.Bold)
                 }
-                Text("Этап 1 · Чистая нативная основа", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Text("Этап 2 · Плавающая панель · демо-позиция", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
     }
