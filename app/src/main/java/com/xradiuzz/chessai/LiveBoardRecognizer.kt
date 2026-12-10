@@ -19,6 +19,11 @@ import kotlin.math.sqrt
 class LiveBoardRecognizer(context: Context) {
     data class Result(val placement: String, val confidence: Float, val boardRect: String, val left: Int, val top: Int, val side: Int, val flipped: Boolean)
 
+    private var cachedBoardRect: IntArray? = null
+    private var cachedScreenWidth = 0
+    private var cachedScreenHeight = 0
+    private var lockedFlipped: Boolean? = null
+
     private val templates: Array<BooleanArray> by lazy {
         val packed = Base64.decode(TEMPLATE_DATA, Base64.DEFAULT)
         val raw = InflaterInputStream(ByteArrayInputStream(packed)).use { it.readBytes() }
@@ -50,12 +55,10 @@ class LiveBoardRecognizer(context: Context) {
         val blackKings = rows.sumOf { row -> row.count { it == 'k' } }
         if (whiteKings != 1 || blackKings != 1) return null
 
-        // Detect Chess.com board flipped to Black's perspective.
-        val topWhite = rows.take(2).sumOf { row -> row.count { it.isUpperCase() && it != '.' } }
-        val topBlack = rows.take(2).sumOf { row -> row.count { it.isLowerCase() && it != '.' } }
-        val bottomWhite = rows.takeLast(2).sumOf { row -> row.count { it.isUpperCase() && it != '.' } }
-        val bottomBlack = rows.takeLast(2).sumOf { row -> row.count { it.isLowerCase() && it != '.' } }
-        val flipped = topWhite > topBlack && bottomBlack > bottomWhite
+        // Determine orientation from the initial pawn ranks when possible, then
+        // lock it for the rest of the game. A material-count heuristic on every
+        // frame can randomly rotate the board in late-game positions.
+        val flipped = resolveOrientation(rows)
         if (flipped) {
             for (r in 0 until 4) {
                 val tmp = rows[r]
@@ -79,6 +82,25 @@ class LiveBoardRecognizer(context: Context) {
         return Result(placement, confidence / 64f, "x=$left y=$top size=$side", left, top, side, flipped)
     }
 
+    private fun resolveOrientation(rows: Array<CharArray>): Boolean {
+        val topWhitePawns = rows.take(2).sumOf { row -> row.count { it == 'P' } }
+        val topBlackPawns = rows.take(2).sumOf { row -> row.count { it == 'p' } }
+        val bottomWhitePawns = rows.takeLast(2).sumOf { row -> row.count { it == 'P' } }
+        val bottomBlackPawns = rows.takeLast(2).sumOf { row -> row.count { it == 'p' } }
+
+        if (bottomWhitePawns >= 5 && topBlackPawns >= 5) lockedFlipped = false
+        else if (topWhitePawns >= 5 && bottomBlackPawns >= 5) lockedFlipped = true
+
+        if (lockedFlipped != null) return lockedFlipped!!
+        val topWhite = rows.take(2).sumOf { row -> row.count { it.isUpperCase() && it != '.' } }
+        val topBlack = rows.take(2).sumOf { row -> row.count { it.isLowerCase() && it != '.' } }
+        val bottomWhite = rows.takeLast(2).sumOf { row -> row.count { it.isUpperCase() && it != '.' } }
+        val bottomBlack = rows.takeLast(2).sumOf { row -> row.count { it.isLowerCase() && it != '.' } }
+        val guess = topWhite > topBlack && bottomBlack > bottomWhite
+        lockedFlipped = guess
+        return guess
+    }
+
     private fun locateBoard(bitmap: Bitmap): IntArray? {
         val scale = 240f / bitmap.width
         if (bitmap.width < 300 || bitmap.height < bitmap.width) return null
@@ -89,6 +111,24 @@ class LiveBoardRecognizer(context: Context) {
         val h = small.height
         val pixels = IntArray(w * h)
         small.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val cached = cachedBoardRect
+        if (cached != null && cachedScreenWidth == bitmap.width && cachedScreenHeight == bitmap.height) {
+            val cx = (cached[0] * scale).toInt()
+            val cy = (cached[1] * scale).toInt()
+            val cs = (cached[2] * scale).toInt()
+            if (cx >= 0 && cy >= 0 && cs > 0 && cx + cs <= w && cy + cs <= h) {
+                val cachedError = boardColorError(pixels, w, h, cx, cy, cs)
+                if (cachedError < 38.0) {
+                    small.recycle()
+                    return intArrayOf(cached[0], cached[1], cached[2], (100f - cachedError.toFloat()).toInt())
+                }
+            }
+            cachedBoardRect = null
+        } else if (cached != null) {
+            cachedBoardRect = null
+        }
+
         val minSide = (w * 0.90f).toInt()
         val sideStep = 2
         val yStep = 2
@@ -138,7 +178,33 @@ class LiveBoardRecognizer(context: Context) {
         val top = ((bestY + correction) / scale).toInt()
         val actualSide = (bestSide / scale).toInt()
         if (best > 28.0 || actualSide <= 0 || top + actualSide > bitmap.height) return null
-        return intArrayOf(left, top, actualSide, (100f - best.toFloat()).toInt())
+        val found = intArrayOf(left, top, actualSide, (100f - best.toFloat()).toInt())
+        cachedBoardRect = found
+        cachedScreenWidth = bitmap.width
+        cachedScreenHeight = bitmap.height
+        return found
+    }
+
+    private fun boardColorError(pixels: IntArray, width: Int, height: Int, x: Int, y: Int, side: Int): Double {
+        var error = 0.0
+        var samples = 0
+        for (rank in 0 until 8) for (file in 0 until 8) {
+            val light = ((rank + file) and 1) == 0
+            val br = if (light) 238 else 118
+            val bg = if (light) 238 else 150
+            val bb = if (light) 210 else 85
+            for (fy in SAMPLE_OFFSETS) for (fx in SAMPLE_OFFSETS) {
+                val px = (x + (file + fx) * side / 8.0).toInt().coerceIn(0, width - 1)
+                val py = (y + (rank + fy) * side / 8.0).toInt().coerceIn(0, height - 1)
+                val color = pixels[py * width + px]
+                val dr = Color.red(color) - br
+                val dg = Color.green(color) - bg
+                val db = Color.blue(color) - bb
+                error += sqrt((dr * dr + dg * dg + db * db).toDouble())
+                samples++
+            }
+        }
+        return error / samples
     }
 
     private fun classifySquare(
