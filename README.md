@@ -43,7 +43,7 @@ Stockfish работает локально на телефоне. Снимки 
 
 Для воспроизводимости workflow использует MIT-лицензированную Android-реализацию [Let-It-Chessify-apk](https://github.com/shivanshbtr/Let-It-Chessify-apk), закреплённую на коммите `914d6f83cfaf76c2657965c83b96f3d9572ed65c`. Идентификатор приложения при сборке меняется на `com.xradiuzz.chessai`, название — **Chess AI**. Лицензия MIT и уведомления Stockfish сохраняются в исходном проекте сборки.
 
-После push открой GitHub → Actions → **Full offline chess assistant** → последний запуск → Artifacts → `Chess-AI-Full-debug`.
+После push открой GitHub → Actions → **Full offline chess assistant** → последний запуск → Artifacts → `Chess-AI-Full-debug`. Android SDK устанавливается напрямую через sdkmanager из образа GitHub Actions.
 
 **Ограничение текущей интеграции:** эта полная версия принимает скриншоты через системный выбор изображения/галерею или камеру. Прямой вызов MediaProjection из нашего первоначального Kotlin-экрана пока не встроен в интерфейс распознавания; исходный захват в репозитории сохранён как отдельная заготовка. Не считаю эту часть готовой до интеграции и проверки на устройстве.
 
