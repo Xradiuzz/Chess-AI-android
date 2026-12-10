@@ -74,7 +74,7 @@ class ChessPositionTracker(
                 return candidates.singleOrNull()?.getFen()
             }
             if (nextLayer.isEmpty()) return null
-            frontier = nextLayer.values.toList()
+            frontier = nextLayer.values.sortedBy { squareDifferenceCount(boardPlacement(it), targetSquares) }
         }
         // Keep the last confirmed states. A later frame may still be recoverable.
         return null
