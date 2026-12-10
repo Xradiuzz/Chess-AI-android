@@ -100,7 +100,7 @@ class ChessOverlayService : Service() {
         bubbleParams = params
         bubble = icon
         wm.addView(icon, params)
-        icon.setOnTouchListener(DragTouch(params) { wm.updateViewLayout(icon, params) })
+        icon.setOnTouchListener(DragTouch(params, { wm.updateViewLayout(icon, params) }) { restore() })
     }
 
     private fun restore() {
@@ -119,23 +119,27 @@ class ChessOverlayService : Service() {
 
     private class DragTouch(
         private val params: WindowManager.LayoutParams,
-        private val moved: () -> Unit
+        private val moved: () -> Unit,
+        private val onTap: (() -> Unit)? = null
     ) : View.OnTouchListener {
         private var downX = 0f; private var downY = 0f
         private var startX = 0; private var startY = 0
+        private var dragged = false
         override fun onTouch(view: View, event: MotionEvent): Boolean {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX; downY = event.rawY
                     startX = params.x; startY = params.y
+                    dragged = false
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(event.rawX - downX) > 8f || kotlin.math.abs(event.rawY - downY) > 8f) dragged = true
                     params.x = (startX + downX - event.rawX).toInt()
                     params.y = (startY + event.rawY - downY).toInt()
                     moved(); return true
                 }
-                MotionEvent.ACTION_UP -> return true
+                MotionEvent.ACTION_UP -> { if (!dragged) onTap?.invoke(); return true }
             }
             return false
         }
