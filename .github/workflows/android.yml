@@ -21,6 +21,39 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Build offline Stockfish ARM64 engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_HOME="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/ndk/27.2.12479018"
+          NDK_BIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$NDK_BIN/aarch64-linux-android29-clang++"
+          export PATH="$NDK_BIN:$PATH"
+
+          git clone --depth 1 https://github.com/official-stockfish/Stockfish.git /tmp/stockfish
+          echo "Stockfish source: $(git -C /tmp/stockfish rev-parse HEAD)"
+          make -C /tmp/stockfish/src net
+          make -C /tmp/stockfish/src -j"$(nproc)" build ARCH=armv8 COMP=ndk
+          llvm-strip /tmp/stockfish/src/stockfish
+
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp /tmp/stockfish/src/stockfish app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          chmod 0755 app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          cp /tmp/stockfish/Copying.txt THIRD_PARTY_STOCKFISH_COPYING.txt
+
+      - name: Verify native engine
+        run: |
+          file app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          readelf -h app/src/main/jniLibs/arm64-v8a/libstockfish.so | grep -E "ELF64|AArch64"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -28,6 +61,9 @@ jobs:
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+
+      - name: Verify Stockfish is packaged
+        run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep "lib/arm64-v8a/libstockfish.so"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
