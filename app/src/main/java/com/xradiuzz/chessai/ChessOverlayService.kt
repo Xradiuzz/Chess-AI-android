@@ -607,7 +607,7 @@ class ChessOverlayService : Service() {
             setTextColor(Color.LTGRAY)
         }
         controls.addView(sizeLabel, LinearLayout.LayoutParams(dp(84), dp(38)))
-        controls.addView(control("+") { resizeBoard(24) }, LinearLayout.LayoutParams(dp(46), dp(38)))
+        controls.addView(control("+") { resizeBoard(24) }, LinearLayout.LayoutParams(dp(42), dp(38)))
         root.addView(controls)
 
         val opacityRow = LinearLayout(this).apply {
