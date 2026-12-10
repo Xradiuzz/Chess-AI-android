@@ -12,11 +12,11 @@ android {
     namespace = "com.xradiuzz.chessai"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.xradiuzz.chessai.projection"
+        applicationId = "com.xradiuzz.chessai"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-projection"
+        versionCode = 8
+        versionName = "0.4.4"
     }
     signingConfigs {
         if (!stableKeystorePath.isNullOrBlank()) {
