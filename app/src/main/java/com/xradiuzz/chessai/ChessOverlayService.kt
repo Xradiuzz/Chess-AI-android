@@ -1,11 +1,23 @@
 package com.xradiuzz.chessai
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
@@ -16,20 +28,138 @@ import android.widget.TextView
 import kotlin.math.abs
 
 class ChessOverlayService : Service() {
+    companion object {
+        const val EXTRA_RESULT_CODE = "capture_result_code"
+        const val EXTRA_RESULT_DATA = "capture_result_data"
+        private const val CHANNEL_ID = "chess_capture"
+        private const val NOTIFICATION_ID = 2401
+    }
+
     private lateinit var wm: WindowManager
     private var bubble: View? = null
     private var panel: View? = null
     private var boardView: TextView? = null
+    private var statusView: TextView? = null
     private var boardSize = 264
     private var expanded = false
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private lateinit var panelParams: WindowManager.LayoutParams
     private lateinit var boardParams: LinearLayout.LayoutParams
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var captureThread: HandlerThread? = null
+    private var framesReceived = 0
 
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        createNotificationChannel()
         showBubble()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+        val data = if (Build.VERSION.SDK_INT >= 33) {
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA)
+        }
+        if (resultCode != 0 && data != null && projection == null) {
+            startCaptureForeground()
+            startScreenCapture(resultCode, data)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL_ID, "Chess AI screen capture", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun startCaptureForeground() {
+        val notification: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("Chess AI · Live Coach")
+                .setContentText("Захват экрана активен. Распознавание позиции готовится.")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .setOngoing(true)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setContentTitle("Chess AI · Live Coach")
+                .setContentText("Захват экрана активен.")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .build()
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun startScreenCapture(resultCode: Int, data: Intent) {
+        try {
+            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val mediaProjection = manager.getMediaProjection(resultCode, data)
+            projection = mediaProjection
+            val metrics = resources.displayMetrics
+            val width = metrics.widthPixels
+            val height = metrics.heightPixels
+            val density = metrics.densityDpi
+            captureThread = HandlerThread("ChessScreenCapture").also { it.start() }
+            val handler = Handler(captureThread!!.looper)
+            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            imageReader?.setOnImageAvailableListener({ reader ->
+                val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+                try {
+                    // Real screen frames now arrive here. Board localization and piece classification
+                    // are intentionally kept separate so an unvalidated model cannot invent a FEN.
+                    framesReceived++
+                    if (framesReceived == 1) {
+                        statusView?.post {
+                            statusView?.text = "ЗАХВАТ ЭКРАНА АКТИВЕН\nКадры поступают. Распознавание Chess.com — следующий модуль."
+                        }
+                    }
+                } finally {
+                    image.close()
+                }
+            }, handler)
+            virtualDisplay = mediaProjection.createVirtualDisplay(
+                "ChessAI-Capture",
+                width,
+                height,
+                density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader!!.surface,
+                null,
+                handler
+            )
+            mediaProjection.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    stopCapture()
+                }
+            }, handler)
+        } catch (_: Exception) {
+            statusView?.text = "НЕ УДАЛОСЬ ЗАПУСТИТЬ ЗАХВАТ ЭКРАНА"
+            stopCapture()
+        }
+    }
+
+    private fun stopCapture() {
+        virtualDisplay?.release()
+        virtualDisplay = null
+        imageReader?.close()
+        imageReader = null
+        projection?.stop()
+        projection = null
+        captureThread?.quitSafely()
+        captureThread = null
     }
 
     private fun rounded(color: Int, radius: Float, stroke: Int = Color.TRANSPARENT) =
@@ -66,6 +196,7 @@ class ChessOverlayService : Service() {
             panel?.let { runCatching { wm.removeView(it) } }
             panel = null
             boardView = null
+            statusView = null
             expanded = false
         } else {
             showPanel()
@@ -124,33 +255,30 @@ class ChessOverlayService : Service() {
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, 0)
         }
-        val smaller = control("−") { resizeBoard(-24) }
+        controls.addView(control("−") { resizeBoard(-24) }, LinearLayout.LayoutParams(dp(46), dp(38)))
         val sizeLabel = TextView(this).apply {
             text = "РАЗМЕР"
             textSize = 10f
             gravity = Gravity.CENTER
             setTextColor(Color.LTGRAY)
         }
-        val larger = control("+") { resizeBoard(24) }
-        controls.addView(smaller, LinearLayout.LayoutParams(dp(46), dp(38)))
         controls.addView(sizeLabel, LinearLayout.LayoutParams(dp(90), dp(38)))
-        controls.addView(larger, LinearLayout.LayoutParams(dp(46), dp(38)))
+        controls.addView(control("+") { resizeBoard(24) }, LinearLayout.LayoutParams(dp(46), dp(38)))
         root.addView(controls)
 
         val move = TextView(this).apply {
-            text = "ОЖИДАНИЕ РАСПОЗНАВАНИЯ\nЗахват экрана и распознавание ещё не подключены"
+            text = if (projection != null) "ЗАХВАТ ЭКРАНА АКТИВЕН\nРаспознавание позиции ещё не подключено" else "ОЖИДАНИЕ ЗАХВАТА ЭКРАНА"
             textSize = 11f
             setTextColor(Color.WHITE)
             setPadding(0, dp(10), 0, dp(2))
         }
         root.addView(move)
+        statusView = move
 
-        val panelWidth = boardSize + 24
-        panelParams = overlayParams(dp(panelWidth), WindowManager.LayoutParams.WRAP_CONTENT)
+        panelParams = overlayParams(dp(boardSize + 24), WindowManager.LayoutParams.WRAP_CONTENT)
         panelParams.x = dp(8)
         panelParams.y = dp(290)
         panel = root
-        // Drag the panel by touching the board; the board remains usable as a compact handle.
         board.setOnTouchListener(PanelDragListener(root, panelParams))
         wm.addView(root, panelParams)
     }
@@ -243,6 +371,7 @@ class ChessOverlayService : Service() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
+        stopCapture()
         panel?.let { runCatching { wm.removeView(it) } }
         bubble?.let { runCatching { wm.removeView(it) } }
         panel = null
