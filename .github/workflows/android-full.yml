@@ -156,7 +156,7 @@ jobs:
               "export default function UploadStep({ onUpload, onScreenCapture, onStartFromScratch, onImportPgn, onImportFen, loading })"
           )
           if "const handleScreenCapture = useCallback" not in source:
-              marker = "  // Final step -- actually hands the (now cropped) image off to detection.\n  const submitFile = useCallback((file) => {"
+              marker = "  // Pinned to @capacitor/camera@8.0.x (pre-8.1.0 rewrite) specifically so CameraSource.Prompt is available"
               handler = '''
             // Capture another app through MediaProjection, then send the image
             // through the same crop/confirmation flow as a camera or gallery image.
@@ -249,7 +249,7 @@ jobs:
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/libstockfish.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libstockfish.so"\n          unzip -l "$APK" | grep -q "assets/public/index.html"\n          unzip -l "$APK" | grep -Eq "assets/public/assets/.*\\.js"
           echo "APK_SIZE=$(stat -c%s "$APK")" >> "$GITHUB_ENV"
 
       - name: Upload full offline APK
