@@ -107,15 +107,17 @@ class ChessLiveCoachService : Service() {
 
             coachView = CoachView(this)
             val overlayParams = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
-            )
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = (16 * resources.displayMetrics.density).toInt()
+                y = (180 * resources.displayMetrics.density).toInt()
+            }
             wm.addView(coachView, overlayParams)
 
             val resultCode = intent?.getIntExtra(EXTRA_CODE, Activity.RESULT_CANCELED)
@@ -167,6 +169,12 @@ class ChessLiveCoachService : Service() {
     }
 
     private fun processFrame() {
+        if (stopped.get()) return
+        coachView?.post { coachView?.setCaptureHidden(true) }
+        worker?.postDelayed({ captureFrame() }, 120L)
+    }
+
+    private fun captureFrame() {
         if (stopped.get()) return
         var bitmap: Bitmap? = null
         var small: Bitmap? = null
@@ -244,6 +252,7 @@ class ChessLiveCoachService : Service() {
         } finally {
             if (small != null && small !== bitmap) small?.recycle()
             bitmap?.recycle()
+            coachView?.post { coachView?.setCaptureHidden(false) }
             if (!stopped.get()) worker?.postDelayed({ processFrame() }, FRAME_INTERVAL_MS)
         }
     }
@@ -288,7 +297,7 @@ class ChessLiveCoachService : Service() {
                         val depthText = update.depth?.let { " · глубина $it" } ?: ""
                         coachView?.post {
                             if (generation == analysisGeneration) {
-                                coachView?.setPosition(arrows, eval + depthText, null)
+                                coachView?.setPosition(arrows, eval + depthText, null, fen)
                             }
                         }
                     }
@@ -339,7 +348,9 @@ class ChessLiveCoachService : Service() {
                 center(toFile, toRank),
                 index,
                 move.san,
-                score
+                score,
+                move.uci.substring(0, 2),
+                move.uci.substring(2, 4)
             )
         }
     }
@@ -385,99 +396,214 @@ class ChessLiveCoachService : Service() {
         val to: PointF,
         val index: Int,
         val san: String,
-        val score: String
+        val score: String,
+        val fromSquare: String,
+        val toSquare: String
     )
 
-    private class CoachView(context: Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private var arrows: List<CoachArrow> = emptyList()
-        private var status = "Запуск"
-        private var warning: String? = null
-        private val colors = intArrayOf(
-            Color.rgb(45, 225, 115),
-            Color.rgb(255, 190, 45),
-            Color.rgb(65, 175, 255)
-        )
+    /**
+     * Compact overlay: a draggable chess-piece bubble and an expandable
+     * mini-board. The window wraps its content, so it never blocks the
+     * underlying chess app across the whole screen.
+     */
+    private class CoachView(context: Context) : LinearLayout(context) {
+        private val windowManager = context.getSystemService(WINDOW_SERVICE) as WindowManager
+        private val header = TextView(context)
+        private val panel = LinearLayout(context)
+        private val info = TextView(context)
+        private val turnInfo = TextView(context)
+        private val squares = Array(8) { arrayOfNulls<TextView>(8) }
+        private var expanded = false
+        private val density = resources.displayMetrics.density
+
+        init {
+            orientation = VERTICAL
+            setBackgroundColor(Color.TRANSPARENT)
+
+            header.apply {
+                text = "♟"
+                textSize = 25f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = rounded(0xFF202A35.toInt(), 28f)
+                isClickable = true
+                isFocusable = false
+            }
+            addView(header, LayoutParams(dp(56), dp(56)))
+
+            panel.orientation = VERTICAL
+            panel.setPadding(dp(10), dp(8), dp(10), dp(10))
+            panel.background = rounded(0xF21B222C.toInt(), 16f)
+            panel.visibility = GONE
+
+            val panelTitle = TextView(context).apply {
+                text = "МИНИ-ДОСКА · LIVE"
+                textSize = 12f
+                setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            panel.addView(panelTitle, LayoutParams(MATCH_PARENT, dp(24)))
+
+            turnInfo.apply {
+                text = "Ожидаю распознавание доски…"
+                textSize = 11f
+                setTextColor(0xFFB8C5D3.toInt())
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            panel.addView(turnInfo, LayoutParams(MATCH_PARENT, dp(22)))
+
+            val board = LinearLayout(context).apply { orientation = VERTICAL }
+            for (row in 0 until 8) {
+                val line = LinearLayout(context).apply { orientation = HORIZONTAL }
+                for (col in 0 until 8) {
+                    val cell = TextView(context).apply {
+                        gravity = Gravity.CENTER
+                        textSize = 22f
+                        setTextColor(0xFF17202A.toInt())
+                    }
+                    squares[row][col] = cell
+                    val lp = LayoutParams(0, dp(34), 1f)
+                    lp.setMargins(dp(1), dp(1), dp(1), dp(1))
+                    line.addView(cell, lp)
+                }
+                board.addView(line, LayoutParams(MATCH_PARENT, dp(36)))
+            }
+            panel.addView(board, LayoutParams(MATCH_PARENT, dp(288)))
+
+            info.apply {
+                text = "Ищу шахматную доску на экране"
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(7), 0, 0)
+            }
+            panel.addView(info, LayoutParams(MATCH_PARENT, dp(48)))
+            addView(panel, LayoutParams(dp(300), WRAP_CONTENT))
+
+            var downRawX = 0f
+            var downRawY = 0f
+            var startX = 0
+            var startY = 0
+            var dragged = false
+            header.setOnTouchListener { _, event ->
+                val params = layoutParams as? WindowManager.LayoutParams
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = params?.x ?: 0
+                        startY = params?.y ?: 0
+                        dragged = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - downRawX).toInt()
+                        val dy = (event.rawY - downRawY).toInt()
+                        if (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5)) dragged = true
+                        if (dragged && params != null) {
+                            params.x = (startX + dx).coerceAtLeast(0)
+                            params.y = (startY + dy).coerceAtLeast(0)
+                            try { windowManager.updateViewLayout(this, params) } catch (_: Exception) { }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!dragged) setExpanded(!expanded)
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
+                    else -> false
+                }
+            }
+        }
+
+        private fun dp(value: Int): Int = (value * density).toInt()
+
+        private fun rounded(color: Int, radiusDp: Float): android.graphics.drawable.GradientDrawable =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(color)
+                cornerRadius = radiusDp * density
+                setStroke(dp(1), 0x557F9BB5)
+            }
+
+        private fun setExpanded(value: Boolean) {
+            expanded = value
+            panel.visibility = if (expanded) VISIBLE else GONE
+            header.text = if (expanded) "♟   CHESS AI LIVE     ▾" else "♟"
+            header.textSize = if (expanded) 14f else 25f
+            header.background = rounded(0xFF202A35.toInt(), if (expanded) 12f else 28f)
+            val params = layoutParams as? WindowManager.LayoutParams
+            if (params != null) {
+                params.width = if (expanded) dp(300) else dp(56)
+                params.height = WRAP_CONTENT
+                try { windowManager.updateViewLayout(this, params) } catch (_: Exception) { }
+            }
+        }
+
+        fun setCaptureHidden(hidden: Boolean) {
+            visibility = if (hidden) GONE else VISIBLE
+        }
 
         fun setStatus(value: String) {
-            status = value
-            invalidate()
+            info.text = value
         }
 
         fun setSearching(value: String) {
-            arrows = emptyList()
-            status = value
-            invalidate()
+            info.text = value
         }
 
-        fun setPosition(value: List<CoachArrow>, label: String, hint: String?) {
-            arrows = value
-            status = label
-            warning = hint
-            invalidate()
-        }
+        fun setPosition(value: List<CoachArrow>, label: String, hint: String?, fen: String) {
+            info.text = label
+            val turn = fen.split(" ").getOrNull(1) ?: "w"
+            turnInfo.text = if (turn == "w") "Ход белых" else "Ход чёрных"
 
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val density = resources.displayMetrics.density
-
-            arrows.forEach { arrow ->
-                paint.color = colors[arrow.index.coerceIn(0, colors.lastIndex)]
-                paint.strokeWidth = 6f * density
-                paint.style = Paint.Style.STROKE
-                paint.strokeCap = Paint.Cap.ROUND
-                canvas.drawLine(
-                    arrow.from.x, arrow.from.y,
-                    arrow.to.x, arrow.to.y, paint
-                )
-
-                val angle = atan2(
-                    arrow.to.y - arrow.from.y,
-                    arrow.to.x - arrow.from.x
-                )
-                val length = 22f * density
-                val path = Path().apply {
-                    moveTo(arrow.to.x, arrow.to.y)
-                    lineTo(
-                        arrow.to.x - length * cos(angle - 0.48f),
-                        arrow.to.y - length * sin(angle - 0.48f)
-                    )
-                    lineTo(
-                        arrow.to.x - length * cos(angle + 0.48f),
-                        arrow.to.y - length * sin(angle + 0.48f)
-                    )
-                    close()
+            val ranks = fen.substringBefore(" ").split("/")
+            for (row in 0 until 8) {
+                var col = 0
+                for (symbol in ranks.getOrNull(row).orEmpty()) {
+                    if (symbol.isDigit()) {
+                        repeat(symbol.digitToInt()) {
+                            if (col < 8) updateSquare(row, col++, "", null)
+                        }
+                    } else if (col < 8) {
+                        updateSquare(row, col++, pieceGlyph(symbol), symbol)
+                    }
                 }
-                paint.style = Paint.Style.FILL
-                canvas.drawPath(path, paint)
-
-                paint.color = Color.WHITE
-                paint.textSize = 11f * density
-                paint.setShadowLayer(3f * density, 0f, 1f * density, Color.BLACK)
-                canvas.drawText(
-                    arrow.san + " " + arrow.score,
-                    (arrow.from.x + arrow.to.x) / 2f + 5f * density,
-                    (arrow.from.y + arrow.to.y) / 2f - 5f * density,
-                    paint
-                )
-                paint.clearShadowLayer()
             }
 
-            val pad = 10f * density
-            val panelWidth = min(width - 2f * pad, 310f * density)
-            val panelHeight = 48f * density
-            paint.style = Paint.Style.FILL
-            paint.color = 0xD91B2028.toInt()
-            canvas.drawRoundRect(
-                pad, pad, pad + panelWidth, pad + panelHeight,
-                11f * density, 11f * density, paint
+            val best = value.firstOrNull()
+            if (best != null) {
+                highlightSquare(best.fromSquare, 0xFFFFD166.toInt())
+                highlightSquare(best.toSquare, 0xFF67D69B.toInt())
+            }
+        }
+
+        private fun updateSquare(row: Int, col: Int, glyph: String, piece: Char?) {
+            val cell = squares[row][col] ?: return
+            cell.text = glyph
+            val light = (row + col) % 2 == 0
+            cell.setBackgroundColor(if (light) 0xFFE7DCC8.toInt() else 0xFF8293A5.toInt())
+            cell.setTextColor(
+                if (piece == null || piece.isUpperCase()) 0xFF17202A.toInt()
+                else 0xFFFAFAFA.toInt()
             )
-            paint.color = Color.WHITE
-            paint.textSize = 12f * density
-            canvas.drawText("CHESS AI · LIVE COACH", pad + 10f * density, pad + 17f * density, paint)
-            paint.color = 0xFFE1E7EF.toInt()
-            paint.textSize = 10f * density
-            canvas.drawText(status.take(48), pad + 10f * density, pad + 36f * density, paint)
+        }
+
+        private fun highlightSquare(square: String, color: Int) {
+            if (square.length != 2) return
+            val file = square[0] - 'a'
+            val rank = square[1].digitToIntOrNull() ?: return
+            val row = 8 - rank
+            if (row in 0..7 && file in 0..7) {
+                squares[row][file]?.setBackgroundColor(color)
+            }
+        }
+
+        private fun pieceGlyph(piece: Char): String = when (piece) {
+            'K' -> "♔"; 'Q' -> "♕"; 'R' -> "♖"; 'B' -> "♗"; 'N' -> "♘"; 'P' -> "♙"
+            'k' -> "♚"; 'q' -> "♛"; 'r' -> "♜"; 'b' -> "♝"; 'n' -> "♞"; 'p' -> "♟"
+            else -> ""
         }
     }
 
