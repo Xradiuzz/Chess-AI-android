@@ -415,6 +415,56 @@ class ChessOverlayService : Service() {
         lastRecognitionAtMs = 0L
     }
 
+    private fun queueEngineAnalysis(fen: String, placement: String) {
+        // Keep only the newest position. A slow old search must not build a queue
+        // of obsolete Stockfish requests while the game continues.
+        pendingEngineRequest.set(EngineRequest(fen, placement))
+        startEngineWorker()
+    }
+
+    private fun startEngineWorker() {
+        if (!engineWorkerRunning.compareAndSet(false, true)) return
+        try {
+            engineExecutor.execute {
+                try {
+                    while (true) {
+                        val request = pendingEngineRequest.getAndSet(null) ?: break
+                        try {
+                            val bestMove = stockfish.bestMove(request.fen, 600)
+                            if (lastAnalyzedFen == request.fen) {
+                                latestBestMove = bestMove
+                                latestBestMovePlacement = request.placement
+                                lastEngineFailureAtMs = 0L
+                                val moveDescription = describeMove(request.placement, bestMove)
+                                moveView?.post {
+                                    if (lastAnalyzedFen == request.fen && latestBestMove == bestMove) {
+                                        boardView?.setBestMove(bestMove)
+                                        moveView?.text = "ЛУЧШИЙ ХОД · $moveDescription\nUCI: $bestMove"
+                                    }
+                                }
+                            }
+                        } catch (engineError: Exception) {
+                            if (lastAnalyzedFen == request.fen) {
+                                lastEngineFailureAtMs = android.os.SystemClock.elapsedRealtime()
+                                statusView?.post {
+                                    statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА, ДВИЖОК ПЕРЕЗАПУСКАЕТСЯ\n${engineError.message ?: engineError.javaClass.simpleName}"
+                                }
+                                moveView?.post { moveView?.text = "STOCKFISH · ПОВТОРНАЯ ПОПЫТКА" }
+                            }
+                        }
+                    }
+                } finally {
+                    engineWorkerRunning.set(false)
+                    // Close the race where a new request arrives as this worker exits.
+                    if (pendingEngineRequest.get() != null) startEngineWorker()
+                }
+            }
+        } catch (rejected: java.util.concurrent.RejectedExecutionException) {
+            engineWorkerRunning.set(false)
+            throw rejected
+        }
+    }
+
     private fun describeMove(placement: String, uci: String): String {
         if (uci.length < 4) return uci
         val rows = placement.split('/')
