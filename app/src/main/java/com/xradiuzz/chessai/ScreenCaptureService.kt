@@ -57,7 +57,10 @@ class ScreenCaptureService : Service() {
             worker = HandlerThread("ChessScreenCapture").also { it.start() }
             handler = Handler(worker!!.looper)
             reader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels, android.graphics.PixelFormat.RGBA_8888, 2)
-            projection?.registerCallback(object : MediaProjection.Callback() {\n                override fun onStop() { cleanup() }\n            }, handler)\n            virtualDisplay = projection?.createVirtualDisplay(
+            projection?.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() { cleanup() }
+            }, handler)
+            virtualDisplay = projection?.createVirtualDisplay(
                 "ChessAI-Screen", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, handler
             )
