@@ -38,21 +38,47 @@ class LiveBoardRecognizer(context: Context) {
 
     fun recognize(screen: Bitmap): Result? {
         val located = locateBoard(screen) ?: return null
-        val normalized = Bitmap.createBitmap(located, 0, 0, located.width, located.height, Matrix().apply {
-            postRotate(180f)
-        }, true)
-        val input = preprocess(normalized)
+        val firstPass = runModel(located)
+        val chosen = if (firstPass != null && isBlackAtTop(firstPass.first)) {
+            val rotated = Bitmap.createBitmap(located, 0, 0, located.width, located.height, Matrix().apply {
+                postRotate(180f)
+            }, true)
+            try { runModel(rotated) } finally { rotated.recycle() }
+        } else firstPass
+        val rect = "x=${lastRect[0]}, y=${lastRect[1]}, size=${lastRect[2]}"
+        located.recycle()
+        return chosen?.let { Result(it.first, it.second, rect) }
+    }
+
+    private fun runModel(bitmap: Bitmap): Pair<String, Float>? {
+        val input = preprocess(bitmap)
         val shape = longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
-        val result = OnnxTensor.createTensor(env, FloatBuffer.wrap(input), shape).use { tensor ->
+        return OnnxTensor.createTensor(env, FloatBuffer.wrap(input), shape).use { tensor ->
             session.run(mapOf(inputName to tensor)).use { output ->
                 @Suppress("UNCHECKED_CAST")
                 val logits = (output[0].value as Array<Array<FloatArray>>)[0]
                 decode(logits)
             }
         }
-        normalized.recycle()
-        located.recycle()
-        return result?.let { Result(it.first, it.second, "x=${lastRect[0]}, y=${lastRect[1]}, size=${lastRect[2]}") }
+    }
+
+    private fun isBlackAtTop(placement: String): Boolean {
+        val rows = placement.split('/')
+        if (rows.size != 8) return false
+        fun counts(row: String): Pair<Int, Int> {
+            var white = 0
+            var black = 0
+            row.forEach { ch ->
+                if (ch in "PNBRQK") white++
+                if (ch in "pnbrqk") black++
+            }
+            return white to black
+        }
+        val top = counts(rows.first())
+        val bottom = counts(rows.last())
+        // Chess.com may show the board from Black's perspective. If the first
+        // rank contains White's back-rank pieces, rotate before producing FEN.
+        return top.first > top.second && bottom.second > bottom.first
     }
 
     private var lastRect = intArrayOf(0, 0, 0)
