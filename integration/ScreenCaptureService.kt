@@ -133,9 +133,9 @@ class ScreenCaptureService : Service() {
                 bitmap.recycle()
                 sendResult("Снимок экрана получен.", output.absolutePath)
             }
+            cleanup()
         } catch (e: Exception) {
             sendResult("Ошибка снимка: ${e.message ?: "неизвестно"}")
-        } finally {
             cleanup()
         }
     }
