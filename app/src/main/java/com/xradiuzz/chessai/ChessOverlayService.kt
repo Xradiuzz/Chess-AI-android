@@ -46,6 +46,9 @@ class ChessOverlayService : Service() {
     private var bubble: View? = null
     private var panel: View? = null
     private var boardView: ChessBoardPreviewView? = null
+    private var projectionArrowView: ChessMoveProjectionView? = null
+    @Volatile private var currentBoardRect: IntArray? = null
+    @Volatile private var currentBoardFlipped: Boolean = false
     private var statusView: TextView? = null
     private var moveView: TextView? = null
     private var boardSize = 264
@@ -82,6 +85,7 @@ class ChessOverlayService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
         showBubble()
+        showProjectionArrow()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -226,6 +230,9 @@ class ChessOverlayService : Service() {
                                         }
                                         if (pendingPlacementFrames >= 1) {
                                             latestPlacement = result.placement
+                                            currentBoardRect = intArrayOf(result.left, result.top, result.side)
+                                            currentBoardFlipped = result.flipped
+                                            projectionArrowView?.post { projectionArrowView?.setBoard(result.left, result.top, result.side, result.flipped) }
                                             boardView?.post { boardView?.setPlacement(result.placement) }
                                             val fen = positionTracker.update(result.placement)
                                             if (fen == null) {
@@ -235,6 +242,8 @@ class ChessOverlayService : Service() {
                                                     latestBestMove = null
                                                     latestBestMovePlacement = null
                                                     boardView?.post { boardView?.setBestMove(null) }
+                                                projectionArrowView?.post { projectionArrowView?.setMove(null, null) }
+                                                    projectionArrowView?.post { projectionArrowView?.setMove(null, null) }
                                                 }
                                                 statusView?.post {
                                                     statusView?.text = "ПОЗИЦИЯ ВОССТАНАВЛИВАЕТСЯ · ${(result.confidence * 100).toInt()}%\nИщу пропущенные ходы по легальным позициям…"
@@ -466,9 +475,25 @@ class ChessOverlayService : Service() {
         wm.addView(b, bubbleParams)
     }
 
+    private fun showProjectionArrow() {
+        val view = ChessMoveProjectionView(this)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        projectionArrowView = view
+        currentBoardRect?.let { view.setBoard(it[0], it[1], it[2], currentBoardFlipped) }
+        runCatching { wm.addView(view, params) }
+    }
+
     private fun togglePanel() {
         if (expanded) {
-            panel?.let { runCatching { wm.removeView(it) } }
+            projectionArrowView?.let { runCatching { wm.removeView(it) } }
+        projectionArrowView = null
+        panel?.let { runCatching { wm.removeView(it) } }
             panel = null
             boardView = null
             statusView = null
