@@ -266,7 +266,7 @@ class LiveBoardRecognizer(context: Context) {
     }
 
     companion object {
-        private const val TEMPLATE_DATA = "$b64"
+        private const val TEMPLATE_DATA = "${b64}"
         private val SAMPLE_OFFSETS = floatArrayOf(0.20f, 0.80f)
         private const val PIECE_CODES = "rnbqkpRNBQKP"
     }
