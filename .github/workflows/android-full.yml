@@ -121,7 +121,7 @@ jobs:
           )
           if "const handleScreenCapture" not in source:
               marker = "  return (\n    <div className=\"flex flex-col h-screen"
-              handler = '''
+              handler = """
             const handleScreenCapture = useCallback(async () => {
               clearError()
               setLoading(true)
