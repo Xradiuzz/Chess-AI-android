@@ -31,12 +31,24 @@ private val DarkSquare = Color(0xFF657D70)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { ChessAiHome() }
+        setContent {
+            ChessAiHome(onLaunchCoach = {
+                if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    val permissionIntent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${packageName}")
+                    )
+                    startActivity(permissionIntent)
+                } else {
+                    startService(Intent(this@MainActivity, ChessOverlayService::class.java))
+                }
+            })
+        }
     }
 }
 
 @Composable
-private fun ChessAiHome() {
+private fun ChessAiHome(onLaunchCoach: () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(
         background = Bg, surface = Panel, primary = Accent,
         onBackground = Color.White, onSurface = Color.White
@@ -81,13 +93,7 @@ private fun ChessAiHome() {
                 }
                 Spacer(Modifier.weight(1f))
                 Button(
-                    onClick = {
-                        if (!Settings.canDrawOverlays(this@MainActivity)) {
-                            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                        } else {
-                            startService(Intent(this@MainActivity, ChessOverlayService::class.java))
-                        }
-                    },
+                    onClick = onLaunchCoach,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF10170B))
