@@ -20,6 +20,7 @@ class ChessPositionTracker(
     @Synchronized
     fun update(placement: String): String? {
         if (!isValidPlacement(placement)) return null
+        val targetSquares = expandPlacement(placement) ?: return null
 
         if (placement == START_PLACEMENT) {
             val start = Board()
@@ -61,7 +62,7 @@ class ChessPositionTracker(
                     // remaining distance is larger than all remaining plies can fix,
                     // prune this branch instead of exploring its entire game tree.
                     if (remainingPlies > 0 &&
-                        squareDifferenceCount(candidatePlacement, placement) <= remainingPlies * 4
+                        squareDifferenceCount(candidatePlacement, targetSquares) <= remainingPlies * 4
                     ) {
                         if (nextLayer.size < maxNodesPerLayer) nextLayer[fen] = candidate
                     }
@@ -84,29 +85,29 @@ class ChessPositionTracker(
         candidates = emptyList()
     }
 
-    private fun squareDifferenceCount(first: String, second: String): Int {
-        fun expand(placement: String): CharArray? {
-            val ranks = placement.split('/')
-            if (ranks.size != 8) return null
-            val squares = CharArray(64) { '.' }
-            for (rank in 0 until 8) {
-                var file = 0
-                for (piece in ranks[rank]) {
-                    if (piece in '1'..'8') {
-                        file += piece.digitToInt()
-                    } else {
-                        if (file !in 0..7) return null
-                        squares[rank * 8 + file] = piece
-                        file++
-                    }
+    private fun expandPlacement(placement: String): CharArray? {
+        val ranks = placement.split('/')
+        if (ranks.size != 8) return null
+        val squares = CharArray(64) { '.' }
+        for (rank in 0 until 8) {
+            var file = 0
+            for (piece in ranks[rank]) {
+                if (piece in '1'..'8') {
+                    file += piece.digitToInt()
+                } else {
+                    if (file !in 0..7) return null
+                    squares[rank * 8 + file] = piece
+                    file++
                 }
-                if (file != 8) return null
             }
-            return squares
+            if (file != 8) return null
         }
-        val a = expand(first) ?: return 64
-        val b = expand(second) ?: return 64
-        return a.indices.count { a[it] != b[it] }
+        return squares
+    }
+
+    private fun squareDifferenceCount(first: String, target: CharArray): Int {
+        val candidate = expandPlacement(first) ?: return 64
+        return candidate.indices.count { candidate[it] != target[it] }
     }
 
     private fun boardPlacement(board: Board): String = board.getFen().substringBefore(' ')
