@@ -17,17 +17,17 @@ class ChessPositionTracker {
         if (current == null) {
             if (placement != START_PLACEMENT) return null
             board = Board()
-            return board?.fen
+            return board?.getFen()
         }
 
-        if (current.fen.substringBefore(' ') == placement) return current.fen
+        if (current.getFen().substringBefore(' ') == placement) return current.getFen()
 
         val next = current.legalMoves()
             .asSequence()
             .mapNotNull { move: Move ->
                 current.clone().let { candidate ->
                     if (candidate.doMove(move, true) &&
-                        candidate.fen.substringBefore(' ') == placement
+                        candidate.getFen().substringBefore(' ') == placement
                     ) candidate else null
                 }
             }
@@ -35,7 +35,7 @@ class ChessPositionTracker {
 
         if (next != null) {
             board = next
-            return next.fen
+            return next.getFen()
         }
         return null
     }
