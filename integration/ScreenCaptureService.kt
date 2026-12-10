@@ -153,6 +153,11 @@ class ScreenCaptureService : Service() {
             this, 734, captureIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val cancelIntent = Intent(this, ScreenCaptureActionReceiver::class.java).setAction(ACTION_CANCEL)
+        val cancelPending = PendingIntent.getBroadcast(
+            this, 735, cancelIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
                       else Notification.Builder(this)
         return builder
@@ -164,6 +169,11 @@ class ScreenCaptureService : Service() {
                 android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_camera),
                 "Снять доску",
                 pending
+            ).build())
+            .addAction(Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
+                "Отмена",
+                cancelPending
             ).build())
             .build()
     }
@@ -201,6 +211,7 @@ class ScreenCaptureService : Service() {
 
     companion object {
         const val ACTION_CAPTURE_NOW = "com.letitchessify.offline.CAPTURE_NOW"
+        const val ACTION_CANCEL = "com.letitchessify.offline.CANCEL_CAPTURE"
         const val ACTION_RESULT = "com.letitchessify.offline.SCREEN_CAPTURE_RESULT"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
@@ -213,6 +224,13 @@ class ScreenCaptureService : Service() {
 
 class ScreenCaptureActionReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == ScreenCaptureService.ACTION_CANCEL) {
+            context.sendBroadcast(Intent(ScreenCaptureService.ACTION_RESULT).setPackage(context.packageName).apply {
+                putExtra(ScreenCaptureService.EXTRA_MESSAGE, "Захват экрана отменён.")
+            })
+            context.stopService(Intent(context, ScreenCaptureService::class.java))
+            return
+        }
         val serviceIntent = Intent(context, ScreenCaptureService::class.java)
             .setAction(ScreenCaptureService.ACTION_CAPTURE_NOW)
         ContextCompat.startForegroundService(context, serviceIntent)
