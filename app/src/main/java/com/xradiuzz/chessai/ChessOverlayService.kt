@@ -183,7 +183,7 @@ class ChessOverlayService : Service() {
                     framesReceived++
                     if (framesReceived == 1 || framesReceived % 60 == 0) {
                         statusView?.post {
-                            statusView?.text = "ЗАХВАТ АКТИВЕН · КАДРЫ: $framesReceived\\n${captureWidth}×${captureHeight} · Поиск доски…"
+                            statusView?.text = "ЗАХВАТ АКТИВЕН · КАДРЫ: $framesReceived\n${captureWidth}×${captureHeight} · Поиск доски…"
                         }
                     }
                     if (framesReceived % 12 == 1 && recognitionBusy.compareAndSet(false, true)) {
@@ -194,15 +194,15 @@ class ChessOverlayService : Service() {
                                     val result = liveRecognizer.recognize(frame)
                                     statusView?.post {
                                         if (result == null) {
-                                            statusView?.text = "ДОСКА НЕ РАСПОЗНАНА\\nПроверьте, что вся доска видна. Низкая уверенность — позиция не принята."
+                                            statusView?.text = "ДОСКА НЕ РАСПОЗНАНА\nПроверьте, что вся доска видна. Низкая уверенность — позиция не принята."
                                         } else {
                                             boardView?.text = placementToUnicode(result.placement)
-                                            statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА · ${(result.confidence * 100).toInt()}%\\n${result.boardRect} · Очередь хода пока не определена."
+                                            statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect} · Очередь хода пока не определена."
                                         }
                                     }
                                 } catch (error: Exception) {
                                     statusView?.post {
-                                        statusView?.text = "ОШИБКА РАСПОЗНАВАНИЯ: ${error.javaClass.simpleName}\\n${error.message ?: "Нет деталей"}"
+                                        statusView?.text = "ОШИБКА РАСПОЗНАВАНИЯ: ${error.javaClass.simpleName}\n${error.message ?: "Нет деталей"}"
                                     }
                                 } finally {
                                     frame.recycle()
@@ -243,7 +243,7 @@ class ChessOverlayService : Service() {
             'P' to "♙", 'N' to "♘", 'B' to "♗", 'R' to "♖", 'Q' to "♕", 'K' to "♔",
             'p' to "♟", 'n' to "♞", 'b' to "♝", 'r' to "♜", 'q' to "♛", 'k' to "♚"
         )
-        return placement.split('/').joinToString("\\n") { rank ->
+        return placement.split('/').joinToString("\n") { rank ->
             buildString {
                 rank.forEach { ch ->
                     if (ch.isDigit()) repeat(ch.digitToInt()) { append("· ") }
@@ -400,7 +400,7 @@ class ChessOverlayService : Service() {
         root.addView(controls)
 
         val move = TextView(this).apply {
-            text = if (projection != null) "ЗАХВАТ ЭКРАНА АКТИВЕН\nРаспознавание позиции ещё не подключено" else "ОЖИДАНИЕ ЗАХВАТА ЭКРАНА"
+            text = if (projection != null) "ЗАХВАТ ЭКРАНА АКТИВЕН\nЭкспериментальное распознавание подключено" else "ОЖИДАНИЕ ЗАХВАТА ЭКРАНА"
             textSize = 11f
             setTextColor(Color.WHITE)
             setPadding(0, dp(10), 0, dp(2))
