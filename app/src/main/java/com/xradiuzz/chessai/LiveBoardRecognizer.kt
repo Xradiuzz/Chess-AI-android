@@ -79,16 +79,22 @@ class LiveBoardRecognizer(context: Context) {
     }
 
     private fun locateBoard(bitmap: Bitmap): IntArray? {
-        val w = bitmap.width
-        val h = bitmap.height
-        if (w < 300 || h < w) return null
+        val scale = 240f / bitmap.width
+        if (bitmap.width < 300 || bitmap.height < bitmap.width) return null
+        val small = Bitmap.createScaledBitmap(
+            bitmap, 240, (bitmap.height * scale).toInt().coerceAtLeast(240), true
+        )
+        val w = small.width
+        val h = small.height
         val pixels = IntArray(w * h)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        small.getPixels(pixels, 0, w, 0, 0, w, h)
         val minSide = (w * 0.90f).toInt()
-        val sideStep = max(2, w / 220)
-        val yStep = max(2, w / 260)
+        val sideStep = 2
+        val yStep = 2
         var best = Double.MAX_VALUE
-        var bestRect = intArrayOf(0, 0, 0)
+        var bestX = 0
+        var bestY = 0
+        var bestSide = 0
         var side = minSide
         while (side <= w) {
             val x = (w - side) / 2
@@ -108,24 +114,28 @@ class LiveBoardRecognizer(context: Context) {
                         val dr = Color.red(color) - br
                         val dg = Color.green(color) - bg
                         val db = Color.blue(color) - bb
-                        error += sqrt((dr * dr + dg * dg + db * db).toDouble())
+                        error += kotlin.math.sqrt((dr * dr + dg * dg + db * db).toDouble())
                         samples++
                     }
                 }
                 val mean = error / samples
                 if (mean < best) {
                     best = mean
-                    bestRect = intArrayOf(x, y, side)
+                    bestX = x
+                    bestY = y
+                    bestSide = side
                 }
                 y += yStep
             }
             side += sideStep
         }
-        // Board top edge is just below the topmost palette samples.
-        val correction = (bestRect[2] * 0.01f).toInt()
-        bestRect[1] += correction
-        if (best > 28.0 || bestRect[2] <= 0 || bestRect[1] + bestRect[2] > h) return null
-        return intArrayOf(bestRect[0], bestRect[1], bestRect[2], (100f - best.toFloat()).toInt())
+        small.recycle()
+        val correction = (bestSide * 0.01f).toInt()
+        val left = (bestX / scale).toInt()
+        val top = ((bestY + correction) / scale).toInt()
+        val actualSide = (bestSide / scale).toInt()
+        if (best > 28.0 || actualSide <= 0 || top + actualSide > bitmap.height) return null
+        return intArrayOf(left, top, actualSide, (100f - best.toFloat()).toInt())
     }
 
     private fun classifySquare(
