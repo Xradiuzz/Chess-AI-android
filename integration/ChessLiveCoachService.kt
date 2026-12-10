@@ -182,10 +182,7 @@ class ChessLiveCoachService : Service() {
         var small: Bitmap? = null
         try {
             val image = reader?.acquireLatestImage()
-            if (image == null) {
-                worker?.postDelayed({ processFrame() }, FRAME_INTERVAL_MS)
-                return
-            }
+            if (image == null) return
 
             bitmap = image.use { frame ->
                 val plane = frame.planes[0]
@@ -535,6 +532,7 @@ class ChessLiveCoachService : Service() {
             header.text = if (expanded) "♟   CHESS AI LIVE     ▾" else "♟"
             header.textSize = if (expanded) 14f else 25f
             header.background = rounded(0xFF202A35.toInt(), if (expanded) 12f else 28f)
+            header.layoutParams = LayoutParams(if (expanded) dp(300) else dp(56), dp(56))
             val params = layoutParams as? WindowManager.LayoutParams
             if (params != null) {
                 params.width = if (expanded) dp(300) else dp(56)
