@@ -69,6 +69,7 @@ class ChessOverlayService : Service() {
     private var lastAnalyzedFen: String? = null
     private var latestPlacement: String? = null
     private var latestBestMove: String? = null
+    private var latestBestMovePlacement: String? = null
     private var pendingPlacement: String? = null
     private var pendingPlacementFrames = 0
 
@@ -217,8 +218,13 @@ class ChessOverlayService : Service() {
                                             boardView?.post { boardView?.setPlacement(result.placement) }
                                             val fen = positionTracker.update(result.placement)
                                             if (fen == null) {
-                                                // Do not discard the previous arrow while the tracker
-                                                // attempts to bridge missed intermediate board frames.
+                                                // Keep an arrow only while it still belongs to the
+                                                // currently displayed board; never show a stale move.
+                                                if (latestBestMovePlacement != result.placement) {
+                                                    latestBestMove = null
+                                                    latestBestMovePlacement = null
+                                                    boardView?.post { boardView?.setBestMove(null) }
+                                                }
                                                 statusView?.post {
                                                     statusView?.text = "ПОЗИЦИЯ ВОССТАНАВЛИВАЕТСЯ · ${(result.confidence * 100).toInt()}%\nИщу пропущенные ходы по легальным позициям…"
                                                 }
@@ -249,6 +255,7 @@ class ChessOverlayService : Service() {
                                                     // already superseded this analysis.
                                                     if (lastAnalyzedFen == fen) {
                                                         latestBestMove = bestMove
+                                                        latestBestMovePlacement = result.placement
                                                         val moveDescription = describeMove(result.placement, bestMove)
                                                         moveView?.post {
                                                             if (lastAnalyzedFen == fen && latestBestMove == bestMove) {
@@ -259,6 +266,8 @@ class ChessOverlayService : Service() {
                                                     }
                                                 } catch (engineError: Exception) {
                                                     if (lastAnalyzedFen == fen) {
+                                                        // Permit retry on the next stable observation.
+                                                        lastAnalyzedFen = null
                                                         statusView?.post {
                                                             statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА, НО ДВИЖОК НЕ ОТВЕТИЛ\n${engineError.message ?: engineError.javaClass.simpleName}"
                                                         }
