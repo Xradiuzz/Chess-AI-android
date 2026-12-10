@@ -248,7 +248,7 @@ class LiveBoardRecognizer(context: Context) {
                 secondShapeScore = shapeScore
             }
         }
-        if (bestIndex < 0 || bestShapeScore < 0.70f || bestShapeScore - secondShapeScore < 0.035f) return null
+        if (bestIndex < 0 || bestShapeScore < 0.70f || bestShapeScore - secondShapeScore < 0.012f) return null
 
         val template = templates[bestIndex]
         var totalLum = 0f
