@@ -9,8 +9,6 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Rect
-import android.graphics.Region
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
@@ -29,7 +27,6 @@ import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -51,7 +48,6 @@ class ChessOverlayService : Service() {
     private var bubble: View? = null
     private var panel: View? = null
     private var boardView: ChessBoardPreviewView? = null
-    private var boardPlaceholder: View? = null
     private var boardWindowParams: WindowManager.LayoutParams? = null
     private val preferences by lazy { getSharedPreferences("chess_overlay", MODE_PRIVATE) }
     private var statusView: TextView? = null
@@ -60,7 +56,6 @@ class ChessOverlayService : Service() {
     private var expanded = false
     private lateinit var bubbleParams: WindowManager.LayoutParams
     private lateinit var panelParams: WindowManager.LayoutParams
-    private lateinit var boardParams: LinearLayout.LayoutParams
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
@@ -546,7 +541,6 @@ class ChessOverlayService : Service() {
             panel?.let { runCatching { wm.removeView(it) } }
             panel = null
             boardView = null
-            boardPlaceholder = null
             statusView = null
             moveView = null
             expanded = false
@@ -598,14 +592,7 @@ class ChessOverlayService : Service() {
             setPlacement(latestPlacement ?: "8/8/8/8/8/8/8/8")
             setBestMove(latestBestMove)
         }
-        boardParams = LinearLayout.LayoutParams(dp(boardSize), dp(boardSize)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            topMargin = dp(5)
-        }
-        val placeholder = View(this).apply { setBackgroundColor(Color.TRANSPARENT) }
-        root.addView(placeholder, boardParams)
         boardView = board
-        boardPlaceholder = placeholder
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -677,32 +664,19 @@ class ChessOverlayService : Service() {
 
         panelParams = overlayParams(dp(boardSize + 24), WindowManager.LayoutParams.WRAP_CONTENT)
         panelParams.x = dp(8)
-        panelParams.y = dp(290)
+        panelParams.y = dp(290 + boardSize + 10)
         panel = root
         wm.addView(root, panelParams)
-        // The panel window normally covers the whole mini-board placeholder.
-        // Exclude that rectangle from its touchable region so touches can pass
-        // through both overlay windows to Chess.com underneath.
-        root.viewTreeObserver.addOnComputeInternalInsetsListener { insets ->
-            insets.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
-            insets.touchableRegion.set(0, 0, root.width, root.height)
-            val boardLeft = (root.width - dp(boardSize)) / 2
-            val boardTop = dp(55)
-            insets.touchableRegion.op(
-                Rect(boardLeft, boardTop, boardLeft + dp(boardSize), boardTop + dp(boardSize)),
-                Region.Op.DIFFERENCE
-            )
-        }
         dragHandle.setOnTouchListener(PanelDragListener(root, panelParams) {
             boardWindowParams?.let { params ->
                 params.x = panelParams.x + dp(12)
-                params.y = panelParams.y + dp(55)
+                params.y = panelParams.y - dp(boardSize) - dp(10)
                 boardView?.let { runCatching { wm.updateViewLayout(it, params) } }
             }
         })
         val boardParamsWindow = overlayParams(dp(boardSize), dp(boardSize)).apply {
             x = panelParams.x + dp(12)
-            y = panelParams.y + dp(55)
+            y = panelParams.y - dp(boardSize) - dp(10)
             flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -724,16 +698,14 @@ class ChessOverlayService : Service() {
     private fun resizeBoard(delta: Int) {
         boardSize = (boardSize + delta).coerceIn(168, 320)
         val board = boardView ?: return
-        boardParams.width = dp(boardSize)
-        boardParams.height = dp(boardSize)
-        boardPlaceholder?.layoutParams = boardParams
         panelParams.width = dp(boardSize + 24)
-        panel?.let { wm.updateViewLayout(it, panelParams) }
         boardWindowParams?.let { params ->
             params.width = dp(boardSize)
             params.height = dp(boardSize)
+            panelParams.y = params.y + dp(boardSize) + dp(10)
             runCatching { wm.updateViewLayout(board, params) }
         }
+        panel?.let { wm.updateViewLayout(it, panelParams) }
     }
 
     private inner class PanelDragListener(
@@ -813,7 +785,6 @@ class ChessOverlayService : Service() {
         bubble?.let { runCatching { wm.removeView(it) } }
         panel = null
         boardView = null
-        boardPlaceholder = null
         boardWindowParams = null
         bubble = null
         recognitionExecutor.shutdownNow()
