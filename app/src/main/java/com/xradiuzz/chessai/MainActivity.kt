@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -18,13 +19,15 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var details: TextView
+    private lateinit var fenInput: EditText
     private val captureRequestCode = 4101
 
     private val captureReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             status.text = intent?.getStringExtra(ScreenCaptureService.EXTRA_MESSAGE) ?: return
             val path = intent.getStringExtra(ScreenCaptureService.EXTRA_PATH)
-            if (path != null) details.text = "Снимок сохранён локально:\\n" + path
+            if (path != null) details.text = "Снимок сохранён локально:\
+" + path
         }
     }
 
@@ -67,6 +70,20 @@ class MainActivity : Activity() {
             setOnClickListener { requestScreenCapture() }
         }, matchWrap())
 
+        fenInput = EditText(this).apply {
+            setText("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF9EADBA.toInt())
+            hint = "FEN позиции"
+            textSize = 13f
+            setSingleLine(false)
+        }
+        root.addView(fenInput, matchWrap())
+        root.addView(Button(this).apply {
+            text = "Анализировать позицию локально"
+            setOnClickListener { analyzePosition() }
+        }, matchWrap())
+
         details = TextView(this).apply {
             text = "Снимки сохраняются только во внутреннем хранилище приложения. Интернет для этой операции не требуется."
             textSize = 13f
@@ -76,12 +93,32 @@ class MainActivity : Activity() {
         }
         root.addView(details, matchWrap())
         root.addView(TextView(this).apply {
-            text = "Этапы локальной обработки\\n1. Захват кадра после системного разрешения.\\n2. Определение границ доски и 64 клеток.\\n3. Распознавание фигур и построение FEN.\\n4. Анализ FEN локальным Stockfish.\\n\\nПодсказки предназначены для обучения и анализа после партии."
+            text = "Этапы локальной обработки\
+1. Захват кадра после системного разрешения.\
+2. Определение границ доски и 64 клеток.\
+3. Распознавание фигур и построение FEN.\
+4. Анализ FEN локальным Stockfish.\
+\
+Подсказки предназначены для обучения и анализа после партии."
             textSize = 14f
             setTextColor(0xFFD4DCE5.toInt())
             setPadding(0, 10, 0, 0)
         }, matchWrap())
         setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun analyzePosition() {
+        val fen = fenInput.text.toString().trim()
+        if (!FenValidator.isValid(fen)) {
+            status.text = "Некорректный FEN. Проверь 8 рядов доски и поля FEN."
+            return
+        }
+        status.text = "Stockfish анализирует позицию на устройстве…"
+        Thread {
+            val result = try { StockfishEngine(this).analyze(fen, 16) }
+            catch (error: Exception) { "Ошибка движка: " + (error.message ?: "неизвестно") }
+            runOnUiThread { details.text = result; status.text = "Локальный анализ завершён." }
+        }.start()
     }
 
     private fun matchWrap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
