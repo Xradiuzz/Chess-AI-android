@@ -83,6 +83,7 @@ class ChessOverlayService : Service() {
     @Volatile private var latestPlacement: String? = null
     @Volatile private var latestBestMove: String? = null
     @Volatile private var latestBestMovePlacement: String? = null
+    @Volatile private var lastEngineFailureAtMs = 0L
     private var pendingPlacement: String? = null
     private var pendingPlacementFrames = 0
 
@@ -211,104 +212,99 @@ class ChessOverlayService : Service() {
                         }
                     }
                     val now = android.os.SystemClock.elapsedRealtime()
-                    // Run recognition at a steady cadence instead of relying on the
-                    // capture frame rate; skip only while a recognition pass is active.
-                    if (now - lastRecognitionAtMs >= 1_000L &&
+                    // Recognition is sampled at up to 4 Hz. A busy pass is skipped,
+                    // never queued, so old screenshots cannot accumulate behind live play.
+                    if (now - lastRecognitionAtMs >= 250L &&
                         recognitionBusy.compareAndSet(false, true)
                     ) {
                         lastRecognitionAtMs = now
                         val frame = imageToBitmap(image)
                         if (frame != null) {
-                            recognitionExecutor.execute {
-                                try {
-                                    val result = liveRecognizer.recognize(frame)
-                                    if (result == null) {
-                                        // A single blurry/animated frame must not erase the
-                                        // last stable placement or the move-confirmation streak.
-                                        statusView?.post {
-                                            statusView?.text = "КАЧЕСТВО КАДРА НИЗКОЕ · ПОВТОРЯЮ ПОИСК\nПоследняя подтверждённая позиция сохранена."
-                                        }
-                                    } else {
-                                        if (pendingPlacement == result.placement) pendingPlacementFrames++ else {
-                                            pendingPlacement = result.placement
-                                            pendingPlacementFrames = 1
-                                        }
-                                        if (pendingPlacementFrames >= 1) {
-                                            latestPlacement = result.placement
-                                            boardView?.post { boardView?.setPlacement(result.placement) }
-                                            val fen = positionTracker.update(result.placement)
-                                            if (fen == null) {
-                                                // Keep an arrow only while it still belongs to the
-                                                // currently displayed board; never show a stale move.
-                                                if (latestBestMovePlacement != result.placement) {
-                                                    latestBestMove = null
-                                                    latestBestMovePlacement = null
-                                                    boardView?.post { boardView?.setBestMove(null) }
-                                                }
-                                                statusView?.post {
-                                                    statusView?.text = "ПОЗИЦИЯ ВОССТАНАВЛИВАЕТСЯ · ${(result.confidence * 100).toInt()}%\nИщу пропущенные ходы по легальным позициям…"
-                                                }
-                                                if (latestBestMove == null) {
-                                                    moveView?.post { moveView?.text = "STOCKFISH · СИНХРОНИЗАЦИЯ ПОЗИЦИИ" }
-                                                }
-                                            } else if (fen == lastAnalyzedFen) {
-                                                // A repeated frame is not a new move: preserve and redraw
-                                                // the cached recommendation instead of clearing its arrow.
-                                                val cachedMove = latestBestMove
-                                                if (cachedMove != null) {
-                                                    boardView?.post { boardView?.setBestMove(cachedMove) }
-                                                }
-                                                statusView?.post {
-                                                    statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
-                                                }
-                                            } else {
-                                                lastAnalyzedFen = fen
-                                                latestBestMove = null
-                                                boardView?.post { boardView?.setBestMove(null) }
-                                                moveView?.post { moveView?.text = "STOCKFISH · АНАЛИЗ…" }
-                                                statusView?.post {
-                                                    statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
-                                                }
-                                                // Engine work must never occupy the frame-recognition
-                                                // executor. Otherwise opponent moves during analysis
-                                                // are missed and the board tracker falls behind.
-                                                engineExecutor.execute {
-                                                    try {
-                                                        val bestMove = stockfish.bestMove(fen)
-                                                        if (lastAnalyzedFen == fen) {
-                                                            latestBestMove = bestMove
-                                                            latestBestMovePlacement = result.placement
-                                                            val moveDescription = describeMove(result.placement, bestMove)
-                                                            moveView?.post {
-                                                                if (lastAnalyzedFen == fen && latestBestMove == bestMove) {
-                                                                    boardView?.setBestMove(bestMove)
-                                                                    moveView?.text = "ЛУЧШИЙ ХОД · $moveDescription\nUCI: $bestMove"
-                                                                }
-                                                            }
-                                                        }
-                                                    } catch (engineError: Exception) {
-                                                        if (lastAnalyzedFen == fen) {
-                                                            lastAnalyzedFen = null
-                                                            statusView?.post {
-                                                                statusView?.text = "ПОЗИЦИЯ РАСПОЗНАНА, НО ДВИЖОК НЕ ОТВЕТИЛ\n${engineError.message ?: engineError.javaClass.simpleName}"
-                                                            }
-                                                            moveView?.post { moveView?.text = "STOCKFISH · ОШИБКА АНАЛИЗА" }
-                                                        }
-                                                    }
-                                                }
+                            try {
+                                recognitionExecutor.execute {
+                                    try {
+                                        val result = liveRecognizer.recognize(frame)
+                                        if (result == null || result.confidence < 0.78f) {
+                                            pendingPlacement = null
+                                            pendingPlacementFrames = 0
+                                            statusView?.post {
+                                                statusView?.text = "КАДР НЕ ПОДТВЕРЖДЁН · ПОВТОРЯЮ\nПоследняя достоверная позиция сохранена."
                                             }
                                         } else {
-                                            statusView?.post { statusView?.text = "ОБНОВЛЕНИЕ ПОЗИЦИИ · СЛЕДУЮЩАЯ ПРОВЕРКА ЧЕРЕЗ 1 СЕК." }
+                                            if (result.placement == latestPlacement) {
+                                                pendingPlacement = result.placement
+                                                pendingPlacementFrames = 2
+                                            } else if (pendingPlacement == result.placement) {
+                                                pendingPlacementFrames++
+                                            } else {
+                                                pendingPlacement = result.placement
+                                                pendingPlacementFrames = 1
+                                            }
+
+                                            if (pendingPlacementFrames >= 2) {
+                                                val placement = result.placement
+                                                if (latestPlacement != placement) {
+                                                    latestPlacement = placement
+                                                    boardView?.post { boardView?.setPlacement(placement) }
+                                                }
+                                                val fen = positionTracker.update(placement)
+                                                if (fen == null) {
+                                                    if (latestBestMovePlacement != placement) {
+                                                        latestBestMove = null
+                                                        latestBestMovePlacement = null
+                                                        boardView?.post { boardView?.setBestMove(null) }
+                                                    }
+                                                    statusView?.post {
+                                                        statusView?.text = "ДОСКА РАСПОЗНАНА · \${(result.confidence * 100).toInt()}%\nСверяю ход с легальной историей…"
+                                                    }
+                                                    if (latestBestMove == null) {
+                                                        moveView?.post { moveView?.text = "STOCKFISH · СИНХРОНИЗАЦИЯ ПОЗИЦИИ" }
+                                                    }
+                                                } else if (fen == lastAnalyzedFen) {
+                                                    val cachedMove = latestBestMove
+                                                    if (cachedMove != null) {
+                                                        boardView?.post { boardView?.setBestMove(cachedMove) }
+                                                    } else if (lastEngineFailureAtMs > 0L &&
+                                                        now - lastEngineFailureAtMs >= 3_000L
+                                                    ) {
+                                                        lastEngineFailureAtMs = 0L
+                                                        queueEngineAnalysis(fen, placement)
+                                                    }
+                                                    statusView?.post {
+                                                        statusView?.text = "ПОЗИЦИЯ СТАБИЛЬНА · \${(result.confidence * 100).toInt()}%\n\${result.boardRect}"
+                                                    }
+                                                } else {
+                                                    lastAnalyzedFen = fen
+                                                    latestBestMove = null
+                                                    latestBestMovePlacement = null
+                                                    lastEngineFailureAtMs = 0L
+                                                    boardView?.post { boardView?.setBestMove(null) }
+                                                    moveView?.post { moveView?.text = "STOCKFISH · АНАЛИЗ…" }
+                                                    statusView?.post {
+                                                        statusView?.text = "ПОЗИЦИЯ СТАБИЛЬНА · \${(result.confidence * 100).toInt()}%\n\${result.boardRect}"
+                                                    }
+                                                    queueEngineAnalysis(fen, placement)
+                                                }
+                                            } else {
+                                                statusView?.post {
+                                                    statusView?.text = "ПОДТВЕРЖДАЮ НОВУЮ ПОЗИЦИЮ · 1/2 КАДРА"
+                                                }
+                                            }
                                         }
+                                    } catch (error: Exception) {
+                                        pendingPlacement = null
+                                        pendingPlacementFrames = 0
+                                        statusView?.post {
+                                            statusView?.text = "ОШИБКА РАСПОЗНАВАНИЯ: \${error.javaClass.simpleName}\n\${error.message ?: "Нет деталей"}"
+                                        }
+                                    } finally {
+                                        frame.recycle()
+                                        recognitionBusy.set(false)
                                     }
-                                } catch (error: Exception) {
-                                    statusView?.post {
-                                        statusView?.text = "ОШИБКА РАСПОЗНАВАНИЯ: ${error.javaClass.simpleName}\n${error.message ?: "Нет деталей"}"
-                                    }
-                                } finally {
-                                    frame.recycle()
-                                    recognitionBusy.set(false)
                                 }
+                            } catch (rejected: java.util.concurrent.RejectedExecutionException) {
+                                frame.recycle()
+                                recognitionBusy.set(false)
                             }
                         } else {
                             recognitionBusy.set(false)
