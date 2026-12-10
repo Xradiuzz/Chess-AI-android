@@ -147,7 +147,7 @@ jobs:
               "export default function UploadStep({ onUpload, onScreenCapture, onStartFromScratch, onImportPgn, onImportFen, loading })"
           )
           if "const handleScreenCapture = useCallback" not in source:
-              marker = "  // Final step -- actually hands the (now cropped) image off to detection.\\n  const submitFile = useCallback((file) => {"
+              marker = "  // Final step -- actually hands the (now cropped) image off to detection.\n  const submitFile = useCallback((file) => {"
               handler = '''
             // Capture another app through MediaProjection, then send the image
             // through the same crop/confirmation flow as a camera or gallery image.
