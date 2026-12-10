@@ -64,7 +64,8 @@ class ChessOverlayService : Service() {
     private val recognitionBusy = AtomicBoolean(false)
     private val liveRecognizer by lazy { LiveBoardRecognizer(this) }
     private val positionTracker = ChessPositionTracker()
-    private val stockfish by lazy { StockfishEngine(this) }
+    private val stockfishDelegate = lazy { StockfishEngine(this) }
+    private val stockfish by stockfishDelegate
     private var lastAnalyzedFen: String? = null
 
     override fun onCreate() {
@@ -561,7 +562,7 @@ class ChessOverlayService : Service() {
         panel = null
         bubble = null
         recognitionExecutor.shutdownNow()
-        stockfish.close()
+        if (stockfishDelegate.isInitialized()) stockfish.close()
         super.onDestroy()
     }
 
