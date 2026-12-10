@@ -406,7 +406,7 @@ class ChessLiveCoachService : Service() {
      * underlying chess app across the whole screen.
      */
     private class CoachView(context: Context) : LinearLayout(context) {
-        private val windowManager = context.getSystemService(WINDOW_SERVICE) as WindowManager
+        private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         private val header = TextView(context)
         private val panel = LinearLayout(context)
         private val info = TextView(context)
@@ -468,7 +468,7 @@ class ChessLiveCoachService : Service() {
                 }
                 board.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, dp(36)))
             }
-            panel.addView(board, LayoutParams(MATCH_PARENT, dp(288)))
+            panel.addView(board, LayoutParams(LayoutParams.MATCH_PARENT, dp(288)))
 
             info.apply {
                 text = "Ищу шахматную доску на экране"
