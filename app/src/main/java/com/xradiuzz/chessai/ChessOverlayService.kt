@@ -19,6 +19,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.util.DisplayMetrics
+import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -50,6 +52,9 @@ class ChessOverlayService : Service() {
     private var imageReader: ImageReader? = null
     private var captureThread: HandlerThread? = null
     private var framesReceived = 0
+    private var captureWidth = 0
+    private var captureHeight = 0
+    private var captureDensityDpi = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -103,63 +108,127 @@ class ChessOverlayService : Service() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun startScreenCapture(resultCode: Int, data: Intent) {
         try {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val mediaProjection = manager.getMediaProjection(resultCode, data)
             projection = mediaProjection
-            val metrics = resources.displayMetrics
-            val width = metrics.widthPixels
-            val height = metrics.heightPixels
-            val density = metrics.densityDpi
+
+            // Use the physical display bounds, not the service/window's app metrics.
+            val displayMetrics = DisplayMetrics()
+            val display = (getSystemService(DISPLAY_SERVICE) as DisplayManager)
+                .getDisplay(Display.DEFAULT_DISPLAY)
+                ?: throw IllegalStateException("Default display is unavailable")
+            display.getRealMetrics(displayMetrics)
+            captureWidth = displayMetrics.widthPixels
+            captureHeight = displayMetrics.heightPixels
+            captureDensityDpi = displayMetrics.densityDpi
+
             captureThread = HandlerThread("ChessScreenCapture").also { it.start() }
             val handler = Handler(captureThread!!.looper)
-            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-            imageReader?.setOnImageAvailableListener({ reader ->
-                val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
-                try {
-                    // Real screen frames now arrive here. Board localization and piece classification
-                    // are intentionally kept separate so an unvalidated model cannot invent a FEN.
-                    framesReceived++
-                    if (framesReceived == 1) {
-                        statusView?.post {
-                            statusView?.text = "ЗАХВАТ ЭКРАНА АКТИВЕН\nКадры поступают. Распознавание Chess.com — следующий модуль."
-                        }
-                    }
-                } finally {
-                    image.close()
+
+            // Android 14+ expects the callback to be registered before creating the virtual display.
+            mediaProjection.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    stopCapture()
+                }
+
+                override fun onCapturedContentResize(width: Int, height: Int) {
+                    resizeCapture(width, height)
                 }
             }, handler)
+
+            imageReader = createImageReader(captureWidth, captureHeight, handler)
             virtualDisplay = mediaProjection.createVirtualDisplay(
                 "ChessAI-Capture",
-                width,
-                height,
-                density,
+                captureWidth,
+                captureHeight,
+                captureDensityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 imageReader!!.surface,
                 null,
                 handler
             )
-            mediaProjection.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() {
-                    stopCapture()
+            statusView?.post {
+                statusView?.text = "ЗАХВАТ ЭКРАНА АКТИВЕН\\nОжидание кадров Chess.com…"
+            }
+        } catch (error: Exception) {
+            statusView?.post {
+                statusView?.text = "ОШИБКА ЗАХВАТА: ${error.javaClass.simpleName}"
+            }
+            stopCapture()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun createImageReader(width: Int, height: Int, handler: Handler): ImageReader {
+        return ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3).apply {
+            setOnImageAvailableListener({ reader ->
+                val image = try {
+                    reader.acquireLatestImage()
+                } catch (_: IllegalStateException) {
+                    null
+                } ?: return@setOnImageAvailableListener
+
+                try {
+                    framesReceived++
+                    if (framesReceived == 1 || framesReceived % 60 == 0) {
+                        statusView?.post {
+                            statusView?.text =
+                                "ЗАХВАТ АКТИВЕН · КАДРЫ: $framesReceived\\n${captureWidth}×${captureHeight} · Распознавание ещё не подключено"
+                        }
+                    }
+                    // Frames are deliberately not interpreted as chess positions until
+                    // board localization and piece classification have been validated.
+                } finally {
+                    image.close()
                 }
             }, handler)
+        }
+    }
+
+    private fun resizeCapture(width: Int, height: Int) {
+        if (width <= 0 || height <= 0 || captureThread == null) return
+        if (width == captureWidth && height == captureHeight) return
+
+        val handler = Handler(captureThread!!.looper)
+        val newReader = try {
+            createImageReader(width, height, handler)
         } catch (_: Exception) {
-            statusView?.text = "НЕ УДАЛОСЬ ЗАПУСТИТЬ ЗАХВАТ ЭКРАНА"
-            stopCapture()
+            return
+        }
+
+        try {
+            virtualDisplay?.resize(width, height, captureDensityDpi)
+            virtualDisplay?.setSurface(newReader.surface)
+            val oldReader = imageReader
+            imageReader = newReader
+            captureWidth = width
+            captureHeight = height
+            oldReader?.close()
+            statusView?.post {
+                statusView?.text = "РАЗМЕР ЗАХВАТА ОБНОВЛЁН\\n${width}×${height}"
+            }
+        } catch (_: Exception) {
+            newReader.close()
         }
     }
 
     private fun stopCapture() {
+        val oldProjection = projection
+        projection = null
         virtualDisplay?.release()
         virtualDisplay = null
         imageReader?.close()
         imageReader = null
-        projection?.stop()
-        projection = null
+        oldProjection?.stop()
         captureThread?.quitSafely()
         captureThread = null
+        captureWidth = 0
+        captureHeight = 0
+        captureDensityDpi = 0
     }
 
     private fun rounded(color: Int, radius: Float, stroke: Int = Color.TRANSPARENT) =
