@@ -1,8 +1,6 @@
-name: Android APK
+name: Legacy scaffold APK
 
 on:
-  push:
-    branches: [ "main" ]
   workflow_dispatch:
 
 permissions:
