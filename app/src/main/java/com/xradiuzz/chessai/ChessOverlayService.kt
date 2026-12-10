@@ -380,7 +380,7 @@ class ChessOverlayService : Service() {
             "ChessAI:LiveScreenRecognition"
         ).apply {
             setReferenceCounted(false)
-            acquire(6 * 60 * 60 * 1000L)
+            acquire()
         }
     }
 
@@ -660,6 +660,7 @@ class ChessOverlayService : Service() {
         panel = null
         bubble = null
         recognitionExecutor.shutdownNow()
+        engineExecutor.shutdownNow()
         if (stockfishDelegate.isInitialized()) stockfish.close()
         super.onDestroy()
     }
