@@ -17,7 +17,9 @@ class StockfishEngine(context: Context) {
             throw IllegalStateException("Stockfish ещё не встроен в эту сборку. Проверь GitHub Actions.")
         }
         executable.setExecutable(true, false)
-        val process = ProcessBuilder(executable.absolutePath).redirectErrorStream(true).start()
+        val builder = ProcessBuilder(executable.absolutePath).redirectErrorStream(true)
+        builder.environment()["LD_LIBRARY_PATH"] = executable.parentFile?.absolutePath ?: ""
+        val process = builder.start()
         val input = BufferedWriter(OutputStreamWriter(process.outputStream))
         val output = BufferedReader(InputStreamReader(process.inputStream))
         try {
