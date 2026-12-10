@@ -20,6 +20,8 @@
 
 Полная сборка: GitHub → Actions → **Full offline chess assistant** → Run workflow (или дождись запуска после push) → последний запуск → Artifacts → `Chess-AI-Full-debug`.
 
+Последняя успешная сборка: [Run №23](https://github.com/Xradiuzz/Chess-AI-android/actions/runs/48567138134) · [скачать Chess-AI-Full-debug](https://github.com/Xradiuzz/Chess-AI-android/actions/runs/48567138134/artifacts/16416127514). Артефакт хранится 30 дней.
+
 Упрощённая заготовка: workflow **Android APK** → Artifacts → `Chess-AI-debug`.
 
 ## Как сделать снимок другой шахматной программы
