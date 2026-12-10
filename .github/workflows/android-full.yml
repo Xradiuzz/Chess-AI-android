@@ -208,6 +208,16 @@ jobs:
           upload.write_text(source)
           PY
 
+      - name: Integrate continuous Live Coach and overlay
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          python3 -m py_compile ../integration/patch_live_coach.py
+          python3 ../integration/patch_live_coach.py
+          grep -q 'registerPlugin(ChessLiveCoachPlugin.class);' android/app/src/main/java/com/letitchessify/offline/MainActivity.java
+          grep -q 'ChessLiveCoachService' android/app/src/main/AndroidManifest.xml
+          grep -q 'Запустить Live Coach' src/components/UploadStep.jsx
+
       - name: Repair upstream npm lockfile and install dependencies
         working-directory: upstream
         run: |
