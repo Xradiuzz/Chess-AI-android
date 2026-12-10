@@ -242,7 +242,6 @@ class ChessOverlayService : Service() {
                                                     latestBestMove = null
                                                     latestBestMovePlacement = null
                                                     boardView?.post { boardView?.setBestMove(null) }
-                                                projectionArrowView?.post { projectionArrowView?.setMove(null, null) }
                                                     projectionArrowView?.post { projectionArrowView?.setMove(null, null) }
                                                 }
                                                 statusView?.post {
@@ -257,6 +256,7 @@ class ChessOverlayService : Service() {
                                                 val cachedMove = latestBestMove
                                                 if (cachedMove != null) {
                                                     boardView?.post { boardView?.setBestMove(cachedMove) }
+                                                    projectionArrowView?.post { projectionArrowView?.setMove(cachedMove, result.placement) }
                                                 }
                                                 statusView?.post {
                                                     statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
@@ -265,6 +265,7 @@ class ChessOverlayService : Service() {
                                                 lastAnalyzedFen = fen
                                                 latestBestMove = null
                                                 boardView?.post { boardView?.setBestMove(null) }
+                                                projectionArrowView?.post { projectionArrowView?.setMove(null, null) }
                                                 moveView?.post { moveView?.text = "STOCKFISH · АНАЛИЗ…" }
                                                 statusView?.post {
                                                     statusView?.text = "ПОЗИЦИЯ ПРОВЕРЕНА · ${(result.confidence * 100).toInt()}%\n${result.boardRect}"
