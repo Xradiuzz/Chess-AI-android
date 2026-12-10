@@ -139,7 +139,7 @@ jobs:
               }
             }, [])
           
-          '''
+          """
               source = source.replace(marker, handler + marker)
           source = source.replace(
               "              onUpload={handleUpload}",
